@@ -1,0 +1,32 @@
+# Datasets are gated / licence-restricted: never commit them (CLAUDE.md golden rule 3).
+data/
+
+# Environments
+.venv/
+venv/
+.venv-vllm/
+
+# Python caches and build output
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+
+# Tool caches
+.pytest_cache/
+.ruff_cache/
+.hypothesis/
+.mypy_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Notebooks checkpoints
+.ipynb_checkpoints/
