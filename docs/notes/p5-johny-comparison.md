@@ -39,7 +39,7 @@ difference, flagged **!**. "diff" = (ours - paper) / paper.
 | asm_Beng | 1.996 [1.974, 2.016] | 2.00 | -0.2% | 5.386 [5.317, 5.445] | 5.41 | -0.4% | 2.762 [2.721, 2.801] | 2.77 | -0.3% |
 
 All 36 shared cells agree within 1.3%; none is flagged.
-Gemma 3 is in this run but not in the paper, so it has no comparison column.
+Gemma 3 and Llama 3.2 are in this run but not in the paper, so they have no comparison column.
 
 ## Unicode normalisation (resolved)
 
@@ -58,4 +58,5 @@ So the gap was the dataset's character encoding, not the tokenizer or the method
 vocabularies such as Sarvam-1's count the composed and decomposed forms differently, while the
 byte-level tokenizers barely moved.
 
-Llama 3.2 and Gemma 3 are not in this run (gated; waiting for access) and are not in the paper.
+Llama 3.2 and Gemma 3 are in the current run but not in the paper (it excludes gated models),
+so they have no comparison column.

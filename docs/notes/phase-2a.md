@@ -1,8 +1,10 @@
 # Phase 2A (P5) — Tokenizer study: how it works
 
 Run: `results/p5_tokenizer_tax/20261201T173937Z` (commit `f5b7e40`): o200k_base, Qwen2.5,
-Gemma 3, Sarvam-1 on 13 languages, FLORES+ devtest, NFC text. Llama 3.2 is pending Meta's
-approval and will be added to the same run with `--resume`. Earlier runs on IndicGenBench
+Gemma 3, Sarvam-1 and Llama 3.2 on 13 languages, FLORES+ devtest, NFC text. Llama 3.2 was
+added on 2026-12-02 with `--resume` once Meta approved access; no code under `src/` or the
+study configs changed between `f5b7e40` and the resume, and the four earlier tokenizers'
+values were checked to be identical afterwards. Earlier runs on IndicGenBench
 (`20261201T164253Z` raw text, `20261201T165908Z` NFC) are kept for the record and superseded.
 Comparison with Johny et al. 2026: `docs/notes/p5-johny-comparison.md`.
 
@@ -79,7 +81,8 @@ Items are resampled as pairs, so each language stays matched with English on the
    independent study within 1.3% on all 36 shared cells (run 20261201T165908Z).
 8. **What caused the earlier disagreement?** Unicode normalisation of the source text
    (composed vs decomposed nukta letters), which affects SentencePiece tokenizers; NFC fixed it.
-9. **Why not include Llama 3 and Gemma 3 now?** Gated: they need accepted terms and a token.
-   The run records them as pending instead of silently dropping them.
+9. **How did you handle gated tokenizers (Llama 3.2, Gemma 3)?** They need accepted terms and
+   a token. Until access arrived the run listed them under `tokenizers_pending` instead of
+   silently dropping them, and each was added to the same run with `--resume`.
 10. **Could dataset text leak into the repo?** tokens.jsonl is allow-listed to ids and counts,
     every string must be id-like, and the run folder was scanned for all 13,156 sentences.

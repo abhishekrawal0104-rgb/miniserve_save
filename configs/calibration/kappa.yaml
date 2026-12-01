@@ -14,6 +14,12 @@ tokenizers:
     revision: dcc83ea841ab6100d6b47a070329e1ba4cf78752
     class: GemmaTokenizer
     vocab_size: 262145
+  llama3.2:
+    kind: hf
+    id: meta-llama/Llama-3.2-1B
+    revision: 4e20de362430cd3b72f300e6b0f18e50e7166e08
+    class: TokenizersBackend
+    vocab_size: 128256
   o200k_base:
     kind: tiktoken
     id: o200k_base
@@ -31,8 +37,7 @@ tokenizers:
     revision: e9607337286ddf496d4a2562b194e489dcf3feea
     class: LlamaTokenizer
     vocab_size: 68096
-tokenizers_pending:
-- llama3.2
+tokenizers_pending: []
 kappa:
   gemma3:
     asm_Beng: 0.40360091404983045
@@ -48,6 +53,20 @@ kappa:
     tam_Taml: 0.549903331910513
     tel_Telu: 0.45491556404877137
     urd_Arab: 0.5320167128212603
+  llama3.2:
+    asm_Beng: 0.1296001514891502
+    ben_Beng: 0.13798947799514855
+    eng_Latn: 0.8060432078318795
+    guj_Gujr: 0.10515272856470678
+    hin_Deva: 0.319671293660872
+    kan_Knda: 0.09100957842465042
+    mal_Mlym: 0.0902114723981975
+    mar_Deva: 0.2880990278746103
+    ory_Orya: 0.06608091676296741
+    pan_Guru: 0.10210304010741308
+    tam_Taml: 0.10541084286319356
+    tel_Telu: 0.09722931307741142
+    urd_Arab: 0.26224345618698663
   o200k_base:
     asm_Beng: 0.40840264051020025
     ben_Beng: 0.47599487079176717
