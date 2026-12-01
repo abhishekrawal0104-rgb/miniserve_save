@@ -1,9 +1,9 @@
 # Phase 2A (P5) — Tokenizer study: how it works
 
-Run: `results/p5_tokenizer_tax/20261201T165908Z` (commit `78121b6`, NFC text): o200k_base,
-Qwen2.5, Sarvam-1 on 13 languages, IndicGenBench FLORES-IN test (FLORES+ fallback). It
-supersedes `20261201T164253Z` (raw, un-normalised text), kept for the record. Llama 3.2 and
-Gemma 3 are pending gated access and will be added to the same run with `--resume`.
+Run: `results/p5_tokenizer_tax/20261201T173937Z` (commit `f5b7e40`): o200k_base, Qwen2.5,
+Gemma 3, Sarvam-1 on 13 languages, FLORES+ devtest, NFC text. Llama 3.2 is pending Meta's
+approval and will be added to the same run with `--resume`. Earlier runs on IndicGenBench
+(`20261201T164253Z` raw text, `20261201T165908Z` NFC) are kept for the record and superseded.
 Comparison with Johny et al. 2026: `docs/notes/p5-johny-comparison.md`.
 
 ## Pipeline
