@@ -47,4 +47,19 @@ def build_tiny_model(arch: Arch, out_dir: Path, seed: int = TINY_SEED) -> Path:
     model = model_cls(config).to(torch.float32).eval()
     out_dir.mkdir(parents=True, exist_ok=True)
     model.save_pretrained(out_dir, safe_serialization=True)
+    save_byte_tokenizer(out_dir)
     return out_dir
+
+
+def save_byte_tokenizer(out_dir: Path) -> None:
+    """A byte-level tokenizer with no merges: ids 0-255 (one per UTF-8 byte), so it fits the
+    512-token tiny vocabulary. Non-Latin scripts take several tokens per character."""
+    from tokenizers import Tokenizer, decoders, models, pre_tokenizers
+    from transformers import PreTrainedTokenizerFast
+
+    alphabet = pre_tokenizers.ByteLevel.alphabet()
+    vocab = {ch: i for i, ch in enumerate(sorted(alphabet))}
+    tok = Tokenizer(models.BPE(vocab=vocab, merges=[]))
+    tok.pre_tokenizer = pre_tokenizers.ByteLevel(add_prefix_space=False)
+    tok.decoder = decoders.ByteLevel()
+    PreTrainedTokenizerFast(tokenizer_object=tok).save_pretrained(out_dir)

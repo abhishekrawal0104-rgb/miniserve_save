@@ -18,6 +18,9 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Sequence
+from pathlib import Path
+
+import torch
 
 from miniserve.attention.reference import PagedReferenceBackend
 from miniserve.clock import Clock, RealClock
@@ -81,6 +84,8 @@ class LLMEngine:
         )
         self.runner = ModelRunner(model, self.block_manager, config.device)
         self.sampler = Sampler()
+        self.model_dir: Path | None = None  # set by from_config (for the tokenizer)
+        self._on_cuda = str(config.device).startswith("cuda")
         self._num_requests = 0
         self._num_steps = 0
 
@@ -114,7 +119,9 @@ class LLMEngine:
             )
         else:
             raise ValueError("on CPU set kv_budget_bytes: there is no GPU memory to profile")
-        return cls(model, config, num_blocks=num_blocks, clock=clock, step_trace=step_trace)
+        engine = cls(model, config, num_blocks=num_blocks, clock=clock, step_trace=step_trace)
+        engine.model_dir = model_dir
+        return engine
 
     # ------------------------------------------------------------------ requests
 
@@ -132,7 +139,10 @@ class LLMEngine:
         item_id: str | None = None,
         eew_in: float | None = None,
         eew_out: float | None = None,
+        arrival_ts: float | None = None,
     ) -> Request:
+        """Queue a request. ``arrival_ts`` (clock ms) defaults to now; online workloads pass
+        the scheduled arrival time so queueing delay is not under-counted."""
         forced = list(forced_output_ids) if forced_output_ids is not None else None
         if max_new_tokens is None:
             if forced is None:
@@ -150,7 +160,7 @@ class LLMEngine:
             eos_token_ids=tuple(eos_token_ids),
             eew_in=eew_in,
             eew_out=eew_out,
-            arrival_ts=self.clock.now(),
+            arrival_ts=self.clock.now() if arrival_ts is None else arrival_ts,
         )
         self.scheduler.add(req)
         self._num_requests += 1
@@ -171,6 +181,8 @@ class LLMEngine:
             return []
         logits, needs_token = self.runner.execute(out)
         samples = self.sampler.sample(logits, needs_token) if logits is not None else {}
+        if self._on_cuda:
+            torch.cuda.synchronize()  # timestamps below must include this step's GPU work
         finished = self.scheduler.update(out, samples)
         for req in finished:
             self.sampler.release(req.request_id)

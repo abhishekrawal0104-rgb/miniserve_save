@@ -1,0 +1,30 @@
+# M1 English baseline (ROADMAP 1D): MiniServe on Qwen2.5-0.5B-Instruct, float16, T4.
+# Data: English side of IndicGenBench FLORES-IN (open; FLORES+ is gated and comes with P5/P6).
+# Documents: p = 3 prompt sentences, q = 2 forced output sentences (approved 2026-12-01).
+name: m1_english_baseline
+engine:
+  model: Qwen/Qwen2.5-0.5B-Instruct
+  revision: 7ae557604adf67be50417f59c2c2f167def9a775  # = configs/models/qwen2.5-0.5b-instruct.yaml
+  dtype: float16
+  device: cuda
+  block_size: 16
+  kv_fraction: 0.9
+  attention_backend: reference
+  seed: 0
+  scheduler:
+    max_num_seqs: 64
+    max_num_batched_tokens: 512
+    chunked_prefill: true
+    policy: fcfs
+data:
+  source: indicgenbench_flores_in
+  split: test
+  langs: [eng_Latn]
+  n_docs: 200
+  p: 3
+  q: 2
+workload:
+  modes: [latency, throughput]
+  repeats: 3
+  warmup: 5
+  seed: 0

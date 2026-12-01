@@ -52,7 +52,7 @@ def resolve_model_dir(model: str, revision: str | None) -> Path:
     path = snapshot_download(
         repo_id=model,
         revision=revision,
-        allow_patterns=["*.json", "*.safetensors"],
+        allow_patterns=["*.json", "*.safetensors", "*.txt", "*.model"],  # + tokenizer
         token=os.environ.get("HF_TOKEN"),
     )
     logger.info("resolved %s@%s to %s", model, revision, path)

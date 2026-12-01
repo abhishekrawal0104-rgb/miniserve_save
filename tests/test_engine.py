@@ -81,7 +81,15 @@ def _run_greedy(engine: LLMEngine) -> list[list[int]]:
 
 @pytest.mark.parametrize("fixture", ARCHS)
 @pytest.mark.parametrize(
-    ("max_num_seqs", "budget"), [(1, 8), (1, 32), (4, 8), (4, 32), (16, 16), (16, 32)]
+    ("max_num_seqs", "budget"),
+    [
+        (1, 8),
+        pytest.param(1, 32, marks=pytest.mark.slow),
+        pytest.param(4, 8, marks=pytest.mark.slow),
+        pytest.param(4, 32, marks=pytest.mark.slow),
+        pytest.param(16, 16, marks=pytest.mark.slow),
+        (16, 32),
+    ],
 )
 def test_greedy_matches_transformers_generate(
     fixture: str, max_num_seqs: int, budget: int, hf_greedy, request: pytest.FixtureRequest

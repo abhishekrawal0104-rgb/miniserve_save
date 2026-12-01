@@ -245,6 +245,56 @@ alternatives considered, reason. Newest at the bottom.
   transformers teacher-forced log-probs within 1e-4 on the tiny models, including under
   preemption.
 
+### 2026-12-01 · P4 · Split into P4a (CPU harness) and P4b (GPU runs)
+- **Decision:** P4a builds and tests the whole harness on CPU. P4b adds the GPU engine
+  equivalence test, the HF and vLLM baselines, and the M1 runs. Approved by the human.
+- **Reason:** P4b depends on GPU queue time and a vLLM install; P4a does not.
+
+### 2026-12-01 · P4 · M1 English baseline uses IndicGenBench FLORES-IN
+- **Decision:** the English side of `google/IndicGenBench_flores_in` @ f865043829, split
+  `test`. It is open (CC BY-SA 4.0), so the Kaggle job needs no token. FLORES+ (gated) comes in
+  with P5/P6. Approved by the human.
+- **Consequences:** IndicGenBench has no article ids, so documents are consecutive sentences in
+  file order (`grouping: consecutive` in run.json). Item ids are file positions. The English
+  side is required to be identical across language files (checked on load).
+
+### 2026-12-01 · P4 · IN22-Gen loader deferred
+- **Decision:** `load_parallel("in22_gen", ...)` raises NotImplementedError.
+- **Reason:** the dataset is gated and its file layout could not be inspected without a token;
+  writing a loader for a guessed format would be an untested fallback. Implement it once
+  HF_TOKEN with accepted terms is available.
+
+### 2026-12-01 · P4 · No text can reach results/
+- **Decision:** `bench/schema.py` allow-lists every raw.jsonl field with its type. Every string
+  in raw.jsonl and summary.json must be id-like (`[A-Za-z0-9_.:/+@=-]`, max 80 chars), so a
+  sentence (which has spaces) is rejected. `RawWriter` validates before writing. The CLI test
+  also scans every file of a run folder for the dataset sentences.
+- **Reason:** golden rule 3, enforced by construction rather than by care.
+
+### 2026-12-01 · P4 · Offline modes, resume units and CIs
+- **Decision:** `latency` = batch 1 (one request at a time); `throughput` = per language, all
+  requests at once. Warm-up requests are not recorded. Resume skips recorded work ids in
+  latency mode. Throughput (repeat, language) batches and online repeats are written only at
+  their end, so they are atomic. Latency CIs resample repeats, then requests within them;
+  throughput CIs resample the per-repeat values; ratios to English are paired by document
+  (each document's value is its median over repeats).
+- **Reason:** §8.4–8.5; atomic batches avoid half-measured throughput after a timeout.
+
+### 2026-12-01 · P4 · Timing on GPU
+- **Decision:** `LLMEngine.step` calls `torch.cuda.synchronize()` before reading the clock at
+  the end of each step on CUDA. Online arrivals use the scheduled arrival time as `arrival_ts`.
+- **Reason:** timestamps must include the step's GPU work; queueing delay must not shrink when
+  the loop is busy.
+
+### 2026-12-01 · P4 · `repeats >= 3` enforced by the experiment config
+- **Reason:** CLAUDE.md requires at least 3 repeats for every benchmark; making it a config
+  error means it cannot be forgotten.
+
+### 2026-12-01 · P4 · Larger engine-equivalence combinations marked `slow`
+- **Decision:** the default CPU suite keeps (1, 8) and (16, 32) per model; the other four
+  batch/budget combinations run with `-m slow` and in full runs. Approved by the human.
+- **Reason:** keep `pytest -m "not gpu and not slow"` under about two minutes (68 s now).
+
 ## Ideas
 
 (Ideas that belong to later phases go here instead of being built now.)

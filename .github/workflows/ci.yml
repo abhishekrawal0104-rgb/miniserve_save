@@ -29,3 +29,6 @@ jobs:
 
       - name: Fast CPU tests
         run: pytest -m "not gpu and not slow"
+
+      - name: Slow CPU tests
+        run: pytest -m "slow and not gpu"

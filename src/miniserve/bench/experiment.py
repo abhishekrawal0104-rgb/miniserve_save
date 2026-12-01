@@ -1,0 +1,81 @@
+"""Experiment configuration (configs/experiments/*.yaml), validated as strictly as the engine's.
+
+Every benchmark repeats at least 3 times (CLAUDE.md), so ``repeats < 3`` is an error.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Literal
+
+from miniserve.bench.data import SOURCES
+from miniserve.config import ConfigError, EngineConfig
+
+Mode = Literal["latency", "throughput", "online"]
+_MODES = ("latency", "throughput", "online")
+
+
+def _require(ok: bool, where: str, message: str) -> None:
+    if not ok:
+        raise ConfigError(f"{where}: {message}")
+
+
+@dataclass
+class DataConfig:
+    source: str
+    split: str
+    langs: list[str]
+    n_docs: int
+    p: int = 3  # prompt sentences per document
+    q: int = 2  # forced output sentences per document
+
+    def validate(self, prefix: str = "") -> None:
+        _require(self.source in SOURCES, f"{prefix}source", f"expected one of {sorted(SOURCES)}")
+        _require(bool(self.langs), f"{prefix}langs", "must not be empty")
+        _require(self.n_docs >= 1, f"{prefix}n_docs", "must be >= 1")
+        _require(self.p >= 1 and self.q >= 1, f"{prefix}p", "p and q must be >= 1")
+
+
+@dataclass
+class OnlineConfig:
+    rate_per_s: float = 1.0
+    n_requests: int = 100
+    clients_per_lang: int = 10
+    mix: dict[str, float] = field(default_factory=dict)  # lang -> share; empty = uniform
+
+    def validate(self, prefix: str = "") -> None:
+        _require(self.rate_per_s > 0, f"{prefix}rate_per_s", "must be > 0")
+        _require(self.n_requests >= 1, f"{prefix}n_requests", "must be >= 1")
+        _require(self.clients_per_lang >= 1, f"{prefix}clients_per_lang", "must be >= 1")
+        _require(all(v > 0 for v in self.mix.values()), f"{prefix}mix", "shares must be > 0")
+
+
+@dataclass
+class WorkloadConfig:
+    modes: list[str] = field(default_factory=lambda: ["latency", "throughput"])
+    repeats: int = 3
+    warmup: int = 5  # requests run before measuring, not recorded
+    seed: int = 0
+    online: OnlineConfig = field(default_factory=OnlineConfig)
+
+    def validate(self, prefix: str = "") -> None:
+        bad = [m for m in self.modes if m not in _MODES]
+        _require(bool(self.modes) and not bad, f"{prefix}modes", f"expected a subset of {_MODES}")
+        _require(self.repeats >= 3, f"{prefix}repeats", "every benchmark repeats at least 3 times")
+        _require(self.warmup >= 0, f"{prefix}warmup", "must be >= 0")
+        self.online.validate(f"{prefix}online.")
+
+
+@dataclass
+class ExperimentConfig:
+    name: str
+    engine: EngineConfig
+    data: DataConfig
+    workload: WorkloadConfig = field(default_factory=WorkloadConfig)
+    system: Literal["miniserve"] = "miniserve"  # hf and vllm runners arrive in P4b
+
+    def validate(self, prefix: str = "") -> None:
+        _require(bool(self.name), f"{prefix}name", "must not be empty")
+        self.engine.validate(f"{prefix}engine.")
+        self.data.validate(f"{prefix}data.")
+        self.workload.validate(f"{prefix}workload.")

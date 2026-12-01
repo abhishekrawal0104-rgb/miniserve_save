@@ -164,6 +164,20 @@ def _convert(value: Any, tp: Any, where: str) -> Any:
     if origin is Literal:
         _check_literal(value, tp, where)
         return value
+    if origin is list:
+        _require(isinstance(value, list), where, f"expected a list, got {type(value).__name__}")
+        (item_tp,) = get_args(tp)
+        return [_convert(v, item_tp, f"{where}[{i}]") for i, v in enumerate(value)]
+    if origin is dict:
+        ok = isinstance(value, Mapping)
+        _require(ok, where, f"expected a mapping, got {type(value).__name__}")
+        key_tp, val_tp = get_args(tp)
+        _require(key_tp is str, where, "only str keys are supported")
+        out = {}
+        for k, v in value.items():
+            _require(isinstance(k, str), where, f"key {k!r} must be a string")
+            out[k] = _convert(v, val_tp, f"{where}.{k}")
+        return out
     if dataclasses.is_dataclass(tp):
         return _from_dict(tp, value, f"{where}.")
     if tp is bool:

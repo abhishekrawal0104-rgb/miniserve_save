@@ -1,0 +1,112 @@
+"""Run an experiment config end to end.
+
+    python -m miniserve.bench.run --config configs/experiments/<name>.yaml [--resume RUN_DIR]
+
+Steps: load and validate the config -> build the engine (model, KV pool) -> create or resume the
+run folder (run.json records the dtype, backend, KV blocks, data source and revision actually
+used) -> load data, build documents and requests -> offline and/or online runs -> summary.json.
+"""
+
+from __future__ import annotations
+
+import argparse
+import logging
+from pathlib import Path
+
+from miniserve.bench.data import ENGLISH, SOURCES, load_parallel
+from miniserve.bench.experiment import ExperimentConfig
+from miniserve.bench.offline import run_offline, warm_up, write_summary
+from miniserve.bench.online import run_online
+from miniserve.bench.records import TaggedWriter
+from miniserve.bench.workloads import build_documents, build_online_workload, build_requests
+from miniserve.config import load_yaml
+from miniserve.engine import LLMEngine
+from miniserve.utils.runs import JsonlWriter, Run, create_run, resume_run
+
+logger = logging.getLogger(__name__)
+
+
+def _tokenizer(model_dir: Path):
+    from transformers import AutoTokenizer
+
+    tok = AutoTokenizer.from_pretrained(model_dir)
+    return lambda text: tok(text, add_special_tokens=False)["input_ids"]
+
+
+def _open_run(cfg: ExperimentConfig, args: argparse.Namespace) -> Run:
+    if args.resume:
+        return resume_run(args.resume)
+    return create_run(
+        cfg.name, cfg, seed=cfg.workload.seed, dtype=cfg.engine.dtype,
+        attention_backend="pending", results_root=args.results_root,
+    )
+
+
+def run_experiment(cfg: ExperimentConfig, args: argparse.Namespace) -> Path:
+    engine = LLMEngine.from_config(cfg.engine)
+    run = _open_run(cfg, args)
+    src = SOURCES[cfg.data.source]
+    items = load_parallel(cfg.data.source, cfg.data.split, cfg.data.langs,
+                          data_dir=args.data_dir, download=not args.no_download)
+    docs, grouping = build_documents(items, cfg.data.p, cfg.data.q, max_docs=cfg.data.n_docs)
+    if len(docs) < cfg.data.n_docs:
+        raise ValueError(f"only {len(docs)} documents available, config asks for "
+                         f"{cfg.data.n_docs}")
+    run.update_meta(
+        attention_backend=engine.attention_backend,  # what actually runs, not what was asked
+        num_blocks=engine.num_blocks,
+        block_size=cfg.engine.block_size,
+        data_source=cfg.data.source,
+        data_repo=src.repo_id,
+        data_revision=src.revision,
+        data_split=cfg.data.split,
+        grouping=grouping,
+        n_docs=len(docs),
+    )
+    tokenize = _tokenizer(engine.model_dir)
+    by_id = {it.item_id: it for it in items}
+    requests = {lang: build_requests(docs, by_id, lang, tokenize) for lang in cfg.data.langs}
+
+    w = cfg.workload
+    offline_modes = [m for m in w.modes if m != "online"]
+    if offline_modes:
+        work = [item for lang in cfg.data.langs for item in requests[lang]]
+        run_offline(engine, work, run=run, modes=offline_modes, repeats=w.repeats,
+                    warmup=w.warmup)
+    if "online" in w.modes:
+        mix = w.online.mix or {lang: 1.0 for lang in cfg.data.langs}
+        warm_up(engine, [r for rs in requests.values() for r in rs][: w.warmup])
+        for rep in range(w.repeats):
+            workload = build_online_workload(
+                requests, mix=mix, n_requests=w.online.n_requests,
+                rate_per_s=w.online.rate_per_s, clients_per_lang=w.online.clients_per_lang,
+                seed=w.seed + rep,
+            )
+            with JsonlWriter(run.path / "steps.jsonl") as steps:
+                engine.step_trace = TaggedWriter(steps, {"mode": "online", "repeat": rep})
+                run_online(engine, workload, run=run, repeat=rep)
+                engine.step_trace = None
+        write_summary(run)
+    run.finish()
+    logger.info("finished %s", run.path)
+    return run.path
+
+
+def main(argv: list[str] | None = None) -> Path:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
+    parser = argparse.ArgumentParser(description="Run a MiniServe experiment config")
+    parser.add_argument("--config", required=True)
+    parser.add_argument("--resume", help="existing run folder to continue")
+    parser.add_argument("--results-root", default="results")
+    parser.add_argument("--data-dir", default="data")
+    parser.add_argument("--no-download", action="store_true",
+                        help="use only files already under --data-dir")
+    args = parser.parse_args(argv)
+    cfg = load_yaml(args.config, ExperimentConfig)
+    if ENGLISH not in cfg.data.langs:
+        logger.info("English is loaded anyway: EEW is defined on the English side")
+    return run_experiment(cfg, args)
+
+
+if __name__ == "__main__":
+    main()
