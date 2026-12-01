@@ -1,7 +1,8 @@
 # Phase 2A (P5) — Tokenizer study: how it works
 
-Run: `results/p5_tokenizer_tax/20261201T164253Z` (commit `74befc2`): o200k_base, Qwen2.5,
-Sarvam-1 on 13 languages, IndicGenBench FLORES-IN test (FLORES+ fallback). Llama 3.2 and
+Run: `results/p5_tokenizer_tax/20261201T165908Z` (commit `78121b6`, NFC text): o200k_base,
+Qwen2.5, Sarvam-1 on 13 languages, IndicGenBench FLORES-IN test (FLORES+ fallback). It
+supersedes `20261201T164253Z` (raw, un-normalised text), kept for the record. Llama 3.2 and
 Gemma 3 are pending gated access and will be added to the same run with `--resume`.
 Comparison with Johny et al. 2026: `docs/notes/p5-johny-comparison.md`.
 
@@ -53,11 +54,9 @@ Items are resampled as pairs, so each language stays matched with English on the
 - **IndicGenBench alignment by English sentence.** Its per-language files are shuffled
   differently (found in this phase), so positions cannot be used; see DECISIONS.
 
-## Open question
-
-Unicode normalisation: IndicGenBench's Bengali, Assamese and Punjabi text is mostly not NFC,
-and Sarvam-1's counts depend on it. Whether to NFC-normalise before tokenizing is pending the
-human's decision; until then those three Sarvam-1 values are not quoted.
+- **NFC normalisation (approved).** Every text is NFC-normalised after loading. IndicGenBench's
+  Bengali, Assamese and Punjabi text is mostly not NFC, and Sarvam-1 counts the two forms
+  differently; normalising removed the only disagreements with Johny et al.
 
 ## Likely interview questions
 
@@ -77,9 +76,9 @@ human's decision; until then those three Sarvam-1 values are not quoted.
    uncertainty is which sentences happened to be in the sample.
 7. **How did you check your numbers?** Hand-computed toy cases in tests, three deliberately
    inserted bugs caught by them, a clean rerun giving identical output, and agreement with an
-   independent study within 1.4% on 33 of 36 shared cells.
-8. **What caused the remaining disagreement?** Unicode normalisation of the source text
-   (composed vs decomposed nukta letters), which affects SentencePiece tokenizers.
+   independent study within 1.3% on all 36 shared cells (run 20261201T165908Z).
+8. **What caused the earlier disagreement?** Unicode normalisation of the source text
+   (composed vs decomposed nukta letters), which affects SentencePiece tokenizers; NFC fixed it.
 9. **Why not include Llama 3 and Gemma 3 now?** Gated: they need accepted terms and a token.
    The run records them as pending instead of silently dropping them.
 10. **Could dataset text leak into the repo?** tokens.jsonl is allow-listed to ids and counts,
