@@ -57,6 +57,7 @@ def test_summary_matches_hand_computed_values() -> None:
     validate_summary(s)
     hin, eng = s["tokenizer_tax"]["t"]["hin_Deva"], s["tokenizer_tax"]["t"]["eng_Latn"]
     assert hin["rho"]["median"] == 2.5 and hin["rho_mean"]["mean"] == 2.5  # ratios 3 and 2
+    assert hin["rho_sum"]["value"] == pytest.approx(14 / 6)  # (6 + 8) / (2 + 4)
     assert hin["tokens_per_eew"]["value"] == pytest.approx(14 / 6)
     assert hin["kappa"]["value"] == pytest.approx(6 / 14)  # total EEW / total tokens
     assert hin["kappa_item_median"]["median"] == pytest.approx((2 / 6 + 4 / 8) / 2)

@@ -103,6 +103,7 @@ def _bar_chart(block: dict[str, Any], metric: str, title: str, path: Path, run_i
 TOKENIZER_TABLES = [
     ("rho", "Token parity rho_L (median over items of tok_L / tok_en)"),
     ("rho_mean", "Token parity, mean over items"),
+    ("rho_sum", "Token parity, corpus level (total tokens in L / total in English)"),
     ("tokens_per_eew", "Tokens per English-equivalent word (total tokens / total EEW)"),
     ("kappa", "kappa: EEW per token (total EEW / total tokens), used by CF-VTC"),
     ("tokens_per_item", "Tokens per item (median)"),

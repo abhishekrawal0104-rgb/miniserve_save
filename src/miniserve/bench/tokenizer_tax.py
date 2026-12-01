@@ -4,7 +4,8 @@ For every tokenizer x language x aligned item: the number of tokens (no special 
 item's EEW (English words of the same item), native words and characters. From those:
 
 - parity ``rho_L``: median over items of ``tok_L(i) / tok_en(i)`` (same tokenizer, same item),
-  with the mean and paired bootstrap 95% CIs (items resampled);
+  with the mean and paired bootstrap 95% CIs (items resampled); ``rho_sum`` is the
+  corpus-level ratio of total tokens (the definition used by Johny et al. 2026), for comparison;
 - tokens per EEW and its inverse **kappa = EEW per token**, both as a ratio of sums over items
   (approved definition: total EEW / total tokens), with bootstrap CIs; the median of per-item
   EEW/token is recorded alongside for transparency, not used by CF-VTC;
@@ -267,6 +268,8 @@ def summarize_tokens(rows: list[dict[str, Any]], *, n_boot: int = 2000,
         block.setdefault(name, {})[lang] = {
             "rho": _cell(m.paired_ratio(tok, tok_en, median, **boot), n),
             "rho_mean": _cell(m.paired_ratio(tok, tok_en, mean, **boot), n, "mean"),
+            # corpus-level parity (total tokens in L / in English), as in Johny et al. 2026
+            "rho_sum": _cell(m.ratio_of_sums(tok, tok_en, **boot), n, "value"),
             "tokens_per_eew": _cell(m.ratio_of_sums(tok, words, **boot), len(tok), "value"),
             "kappa": _cell(m.ratio_of_sums(words, tok, **boot), len(tok), "value"),
             "kappa_item_median": _cell(m.bootstrap_ci(per_item_kappa, median, **boot),
