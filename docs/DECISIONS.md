@@ -198,6 +198,53 @@ alternatives considered, reason. Newest at the bottom.
 - **Reason:** 0 is always a valid index, so an accidental read cannot crash the gather. The
   tests check outputs, so a wrong read would still be caught.
 
+### 2026-12-01 · P3 · One bookkeeping rule for prefill, decode and recompute
+- **Decision:** a request computes `all_token_ids[num_computed : num_computed + n]` each step;
+  when `num_computed` reaches `num_tokens` the next token is sampled. Preemption sets
+  `num_computed = 0` and keeps `output_ids`, so recompute is just a longer prefill.
+- **Alternatives:** separate code paths for prefill, decode and recompute.
+- **Reason:** one path means one set of tests. Breaking the reset on purpose made the
+  preemption tests fail, so recompute correctness is pinned down.
+
+### 2026-12-01 · P3 · Test grid for batch size × token budget
+- **Decision:** greedy-equivalence tests use (max_num_seqs, max_num_batched_tokens) in
+  {(1, 8), (1, 32), (4, 8), (4, 32), (16, 16), (16, 32)}, keeping the P0 rule
+  `max_num_batched_tokens >= max_num_seqs`. Approved by the human on 2026-12-01.
+- **Alternatives:** (16, 8) as PROMPTS.md lists it, which would need dropping the P0 rule.
+- **Reason:** with 16 running decodes, a budget of 8 cannot serve one token each. Every
+  combination still chunks prompts (lengths 1–40).
+
+### 2026-12-01 · P3 · Preemption from continuing prefills, strict FCFS admission
+- **Decision:** running prefill chunks may preempt the policy's victim, like decodes. Admission
+  stops at the first waiting request that does not fit (no skipping ahead). Approved by the
+  human on 2026-12-01.
+- **Alternatives:** only decodes preempt; admit any request that fits.
+- **Reason:** without the first, mid-prefill requests can deadlock a full pool. The second keeps
+  FCFS a clean, vLLM-like baseline for RQ3.
+
+### 2026-12-01 · P3 · Impossible requests are rejected at `add_request`
+- **Decision:** reject if `prompt + max_new_tokens > max_model_len`; if
+  `ceil((prompt + max_new_tokens - 1) / B) > num_blocks - watermark_blocks`; or, with chunked
+  prefill off, if `prompt + max_new_tokens - 1 > max_num_batched_tokens` (a recompute must fit
+  in one step).
+- **Alternatives:** accept and fail later.
+- **Reason:** such a request would preempt itself forever. `- 1` because the last sampled
+  token is never fed back.
+
+### 2026-12-01 · P3 · Timestamps and the step trace
+- **Decision:** all timestamps in ms from an injectable clock. `arrival_ts` at `add_request`;
+  `first_scheduled_ts` when first scheduled; `first_token_ts` and `finish_ts` at the end of the
+  step that produced them, read after sampling (which copies tokens to the CPU and so waits for
+  the GPU). `steps.jsonl` records per-step composition, including `decode_context_tokens` for
+  the simulator's step-time model (§10).
+- **Reason:** the end-of-step time is when a token is available to the user; the explicit
+  clock lets P9's simulator replace real time.
+
+### 2026-12-01 · P3 · Forced log-probs in float32 on the selected rows
+- **Decision:** `log_softmax(logits.float())[forced_id]` for each forced step. Matches
+  transformers teacher-forced log-probs within 1e-4 on the tiny models, including under
+  preemption.
+
 ## Ideas
 
 (Ideas that belong to later phases go here instead of being built now.)
