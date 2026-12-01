@@ -36,6 +36,12 @@ bench = [
 gpu = [
     "triton; sys_platform == 'linux'",
 ]
+# Laptop-side tool for scripts/kaggle_job.py. `six` is listed because kaggle 2.2.5 imports it
+# without declaring it.
+kaggle = [
+    "kaggle",
+    "six",
+]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/miniserve"]

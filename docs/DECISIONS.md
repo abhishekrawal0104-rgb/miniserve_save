@@ -132,6 +132,25 @@ alternatives considered, reason. Newest at the bottom.
   `7ae557604adf67be50417f59c2c2f167def9a775` (Hub API, looked up 2026-12-01). Hub ids without a
   revision are rejected by `resolve_model_dir`.
 
+### 2026-12-01 · Tooling · `scripts/kaggle_job.py` runs GPU jobs from the laptop
+- **Decision:** a small CLI (approved by the human as "option A", outside the phase plan) that
+  uploads `git archive HEAD` plus the commit hash as the private dataset `<user>/miniserve-code`,
+  pushes a generated runner as a private Kaggle script kernel (GPU, internet, machine shape
+  `NvidiaTeslaT4`), polls the status and downloads the outputs to the git-ignored `kaggle_runs/`.
+- **Safety rules:** uncommitted changes to tracked files are refused, so each result maps to one
+  commit. Only committed files are uploaded, so git-ignored `data/` never leaves the laptop. The
+  runner checks the GPU name and records `gpu_mismatch` instead of running on another GPU
+  (golden rule 4). It always exits 0 so Kaggle keeps the outputs; the real outcome and the
+  command's exit code are in `job_info.json`, and `run`/`fetch` return non-zero unless the
+  status is `finished`.
+- **Alternatives:** clone a private GitHub repo inside the job (needs a GitHub token on Kaggle);
+  run notebooks by hand (slow, error-prone).
+- **Reason:** every GPU step until M5 needs this. Kaggle's own help (kaggle 2.2.5) says P100 is
+  retired and the default GPU is the T4; the T4 is still requested explicitly and checked.
+- **Known limits:** jobs wait in Kaggle's normal GPU queue and use the weekly quota. Gated models
+  will need `HF_TOKEN` inside the job, which is not wired up yet (decide before P6). The
+  `kaggle` extra lists `six` because kaggle 2.2.5 imports it without declaring it.
+
 ## Ideas
 
 (Ideas that belong to later phases go here instead of being built now.)
