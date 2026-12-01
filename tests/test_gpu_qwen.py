@@ -50,7 +50,7 @@ def test_last_token_logits_match_transformers_fp16(qwen: tuple, prompt: str) -> 
     ids = torch.tensor(tok(prompt)["input_ids"], device="cuda")
     meta = AttentionMetadata.for_prefill([len(ids)], device="cuda")
     with torch.no_grad():
-        hidden = ours(ids, meta.prefill_positions(), meta)
+        hidden = ours(ids, meta.positions(), meta)
         got = ours.compute_logits(hidden[-1:]).float()[0]
         expected = hf(ids[None]).logits[0, -1].float()
 

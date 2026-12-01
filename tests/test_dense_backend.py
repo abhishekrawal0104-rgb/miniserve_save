@@ -34,7 +34,7 @@ def test_metadata_for_prefill() -> None:
 
 def test_metadata_positions_restart_per_sequence() -> None:
     meta = AttentionMetadata.for_prefill([3, 2])
-    assert meta.prefill_positions().tolist() == [0, 1, 2, 0, 1]
+    assert meta.positions().tolist() == [0, 1, 2, 0, 1]
 
 
 @pytest.mark.parametrize(("n_heads", "n_kv"), [(4, 4), (4, 2), (4, 1)])

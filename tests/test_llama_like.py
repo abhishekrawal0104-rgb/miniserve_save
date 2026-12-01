@@ -37,7 +37,7 @@ def _prompt(length: int, seed: int, vocab: int = 512) -> torch.Tensor:
 def _our_logits(model: LlamaLikeModel, seqs: list[torch.Tensor]) -> torch.Tensor:
     meta = AttentionMetadata.for_prefill([len(s) for s in seqs])
     with torch.no_grad():
-        hidden = model(torch.cat(seqs), meta.prefill_positions(), meta)
+        hidden = model(torch.cat(seqs), meta.positions(), meta)
         return model.compute_logits(hidden)
 
 
@@ -112,7 +112,7 @@ def test_compute_logits_on_selected_rows(fixture: str, request: pytest.FixtureRe
     seqs = [_prompt(n, seed=n) for n in (4, 6)]
     meta = AttentionMetadata.for_prefill([len(s) for s in seqs])
     with torch.no_grad():
-        hidden = ours(torch.cat(seqs), meta.prefill_positions(), meta)
+        hidden = ours(torch.cat(seqs), meta.positions(), meta)
         last_rows = meta.query_start_loc[1:] - 1
         selected = ours.compute_logits(hidden[last_rows])
         full = ours.compute_logits(hidden)

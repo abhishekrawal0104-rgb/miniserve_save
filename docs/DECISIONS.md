@@ -151,6 +151,53 @@ alternatives considered, reason. Newest at the bottom.
   will need `HF_TOKEN` inside the job, which is not wired up yet (decide before P6). The
   `kaggle` extra lists `six` because kaggle 2.2.5 imports it without declaring it.
 
+### 2026-12-01 · Tooling · Kaggle jobs run one at a time
+- **Finding:** a kernel mounts the *latest* version of `<user>/miniserve-code` when it starts,
+  not the version current at submission. Uploading new code while a job is queued would make
+  that job run the newer commit (`job_info.json` would still record which commit ran, so it is
+  detectable, not silent).
+- **Decision:** submit Kaggle jobs one at a time until the tool pins dataset versions or uses
+  one dataset per commit (see Ideas).
+
+### 2026-12-01 · P2 · BlockManager keyed by request id, LIFO free list
+- **Decision:** the §5.2 API takes a hashable request id (the `Request` class arrives in P3).
+  The free list is a LIFO stack, so allocation is deterministic. Every operation is all or
+  nothing: a failed `allocate`/`append_slots` changes nothing.
+- **Alternatives:** take a `Request` object now; FIFO free list.
+- **Reason:** keeps P2 independent of P3. Determinism makes failures reproducible.
+
+### 2026-12-01 · P2 · Watermark applies to admissions only
+- **Decision:** `can_allocate`/`allocate` keep `int(watermark * num_blocks)` blocks free;
+  `append_slots` for a running request may use them.
+- **Alternatives:** apply the watermark to every allocation.
+- **Reason:** the reserve exists so running requests can grow without immediate preemption
+  (vLLM does the same). Applying it to appends would preempt sooner, for no benefit.
+
+### 2026-12-01 · P2 · Explicit bottom-right causal mask in the paged backend
+- **Decision:** `PagedReferenceBackend` passes an explicit boolean mask
+  (`key_pos <= context_len - query_len + i`) to SDPA instead of `is_causal=True`.
+- **Alternatives:** `is_causal=True`.
+- **Reason:** with fewer queries than keys (chunks, decodes, verification), SDPA's `is_causal`
+  aligns the mask top-left, so a decode would see only key 0. Replacing the mask with
+  `is_causal` on purpose made 21 tests fail, so this is pinned down.
+
+### 2026-12-01 · P2 · `profile_num_blocks` subtracts the activation peak
+- **Decision:** after loading weights, run one dense forward over `max_num_batched_tokens`
+  tokens, measure the peak extra allocation, then
+  `num_blocks = floor((free - activation_peak) * kv_fraction / bytes_per_block)`.
+- **Alternatives:** use `mem_get_info()` free memory as is (ARCHITECTURE §5.3 wording).
+- **Reason:** activations are freed after the dummy forward, so raw free memory would
+  over-count and the first real large step could run out of memory. Not covered: the reference
+  backend's per-sequence gather at long contexts, which needs extra memory beyond this
+  estimate. Capacity experiments use the explicit `kv_budget_bytes` instead.
+
+### 2026-12-01 · P2 · Block tables padded with 0
+- **Decision:** `AttentionMetadata.for_paged` pads block tables to the longest one with 0.
+  Entries past `ceil(context_len / B)` are never read.
+- **Alternatives:** pad with -1.
+- **Reason:** 0 is always a valid index, so an accidental read cannot crash the gather. The
+  tests check outputs, so a wrong read would still be caught.
+
 ## Ideas
 
 (Ideas that belong to later phases go here instead of being built now.)
@@ -158,3 +205,7 @@ alternatives considered, reason. Newest at the bottom.
 - Fused `qkv_proj` and `gate_up_proj` weights (fewer, larger matmuls) once correctness is
   locked in; measure the effect on 0.5B–1.5B decode before keeping it.
 - Cache cos/sin tables for all positions up to `max_model_len` instead of computing per step.
+- Kaggle tool: one dataset per commit (`miniserve-code-<sha8>`) or pinned dataset versions,
+  so several jobs can be queued at once; plus a cleanup command for old datasets.
+- Paged reference backend: batch the per-sequence gathers (pad to the longest context) to cut
+  Python overhead before writing the Triton kernel.
