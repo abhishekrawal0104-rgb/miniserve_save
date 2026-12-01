@@ -71,6 +71,8 @@ def test_job_name_is_validated(job: str) -> None:
         ('alice/miniserve-x has status "error"\nFailure message: "boom"', "error"),
         ('alice/miniserve-x has status "cancelAcknowledged"', "cancelled"),
         ("something unexpected", "unknown"),
+        ("Authentication required to call the Kaggle API.", "auth_required"),
+        ("HTTPSConnectionPool(host='api.kaggle.com'): Max retries exceeded", "unknown"),
     ],
 )
 def test_parse_status(text: str, expected: str) -> None:
@@ -203,3 +205,23 @@ def test_runner_refuses_wrong_gpu(tmp_path: Path) -> None:
     assert info["status"] == "gpu_mismatch"
     assert info["exit_code"] is None
     assert "P100" in info["gpu_name"]
+
+
+def test_wait_stops_on_expired_login(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(kj, "job_status", lambda kernel_id: "auth_required")
+    with pytest.raises(kj.JobError, match="kaggle auth login"):
+        kj.wait_for("alice/miniserve-x", poll_s=0, timeout_h=0.01)
+
+
+def test_wait_tolerates_brief_network_errors(monkeypatch: pytest.MonkeyPatch) -> None:
+    statuses = iter(["queued", "unknown", "unknown", "running", "complete"])
+    monkeypatch.setattr(kj, "job_status", lambda kernel_id: next(statuses))
+    monkeypatch.setattr(kj.time, "sleep", lambda s: None)
+    assert kj.wait_for("alice/miniserve-x", poll_s=0, timeout_h=1) == "complete"
+
+
+def test_wait_gives_up_after_many_unknown(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(kj, "job_status", lambda kernel_id: "unknown")
+    monkeypatch.setattr(kj.time, "sleep", lambda s: None)
+    with pytest.raises(kj.JobError, match="no valid status"):
+        kj.wait_for("alice/miniserve-x", poll_s=0, timeout_h=1, max_unknown=3)

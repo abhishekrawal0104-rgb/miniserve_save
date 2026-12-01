@@ -28,6 +28,7 @@ import argparse
 import io
 import json
 import logging
+import os
 import re
 import shutil
 import subprocess
@@ -108,7 +109,9 @@ def parse_status(cli_output: str) -> str:
     """Normalise ``kaggle kernels status`` output to queued/running/complete/error/cancelled."""
     match = re.search(r'has status "([^"]+)"', cli_output)
     if not match:
-        return "unknown"
+        if "Authentication required" in cli_output:
+            return "auth_required"
+        return "unknown"  # e.g. a transient network error
     raw = match.group(1).rsplit(".", 1)[-1].lower()
     return _STATUS_ALIASES.get(raw, "unknown")
 
@@ -275,7 +278,11 @@ def kaggle_cli(*args: str, check: bool = True) -> subprocess.CompletedProcess:
     exe = shutil.which("kaggle", path=str(Path(sys.executable).parent)) or shutil.which("kaggle")
     if exe is None:
         raise JobError('kaggle CLI not found; run: pip install -e ".[kaggle]"')
-    proc = subprocess.run([exe, *args], capture_output=True, text=True, encoding="utf-8")
+    env = {**os.environ, "PYTHONIOENCODING": "utf-8"}  # Windows code pages break decoding
+    proc = subprocess.run(
+        [exe, *args], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env
+    )
+    proc.stdout, proc.stderr = proc.stdout or "", proc.stderr or ""
     if check and proc.returncode != 0:
         raise JobError(f"kaggle {' '.join(args)} failed:\n{proc.stdout}\n{proc.stderr}")
     return proc
@@ -342,11 +349,20 @@ def job_status(kernel_id: str) -> str:
     return status
 
 
-def wait_for(kernel_id: str, poll_s: int, timeout_h: float) -> str:
+def wait_for(kernel_id: str, poll_s: int, timeout_h: float, max_unknown: int = 15) -> str:
+    """Poll until the job ends. Brief network errors are tolerated; an expired login is not."""
     deadline = time.monotonic() + timeout_h * 3600
-    last = None
+    last, unknown_streak = None, 0
     while time.monotonic() < deadline:
         status = job_status(kernel_id)
+        if status == "auth_required":
+            raise JobError(
+                "Kaggle login expired; run `kaggle auth login`, then "
+                "`python scripts/kaggle_job.py wait --job <job>` (the job keeps running on Kaggle)"
+            )
+        unknown_streak = unknown_streak + 1 if status == "unknown" else 0
+        if unknown_streak >= max_unknown:
+            raise JobError(f"no valid status for {kernel_id} after {max_unknown} tries")
         if status != last:
             logger.info("%s: %s", kernel_id, status)
             last = status
