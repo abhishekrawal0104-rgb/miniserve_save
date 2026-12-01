@@ -1,0 +1,31 @@
+name: cpu-tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      # Install the CPU build of torch first: plain `pip install torch` on Linux pulls the
+      # multi-GB CUDA wheels. This selects a build, not a version (no pin).
+      - name: Install CPU torch
+        run: pip install torch --index-url https://download.pytorch.org/whl/cpu
+
+      - name: Install miniserve
+        run: pip install -e ".[dev,bench]"
+
+      - name: Ruff
+        run: ruff check src tests scripts
+
+      - name: Fast CPU tests
+        run: pytest -m "not gpu and not slow"

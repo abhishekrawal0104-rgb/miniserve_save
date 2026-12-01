@@ -1,0 +1,56 @@
+[build-system]
+requires = ["hatchling>=1.24"]
+build-backend = "hatchling.build"
+
+[project]
+name = "miniserve"
+version = "0.0.1"
+description = "A small LLM inference engine for measuring the serving-level cost of Indian languages"
+requires-python = ">=3.11"
+# torch is unpinned on purpose: no version or CUDA build is forced (see docs/DECISIONS.md).
+dependencies = [
+    "torch",
+    "pyyaml>=6.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "pytest-cov>=5.0",
+    "ruff>=0.6",
+    "hypothesis>=6.100",
+]
+bench = [
+    "datasets",
+    "pandas",
+    "matplotlib",
+    "pyyaml>=6.0",
+    "sacrebleu",
+    "tiktoken",
+    "huggingface_hub",
+    "safetensors",
+    "transformers",
+]
+gpu = [
+    "triton; sys_platform == 'linux'",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/miniserve"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+src = ["src", "tests", "scripts"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--strict-markers"
+markers = [
+    "gpu: needs a CUDA GPU (run on Kaggle/Colab)",
+    "slow: takes more than a few seconds; excluded from the fast CPU suite",
+    "vllm: needs the separate vLLM environment",
+]
