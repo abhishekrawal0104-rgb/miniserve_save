@@ -68,7 +68,8 @@ def run_experiment(cfg: ExperimentConfig, args: argparse.Namespace) -> Path:
     run = _open_run(cfg, args)
     src = SOURCES[cfg.data.source]
     items = load_parallel(cfg.data.source, cfg.data.split, cfg.data.langs,
-                          data_dir=args.data_dir, download=not args.no_download)
+                          data_dir=args.data_dir, download=not args.no_download,
+                          normalization=cfg.data.normalization)
     docs, grouping = build_documents(items, cfg.data.p, cfg.data.q, max_docs=cfg.data.n_docs)
     if len(docs) < cfg.data.n_docs:
         raise ValueError(f"only {len(docs)} documents available, config asks for "
@@ -81,6 +82,7 @@ def run_experiment(cfg: ExperimentConfig, args: argparse.Namespace) -> Path:
         data_repo=src.repo_id,
         data_revision=src.revision,
         data_split=cfg.data.split,
+        data_normalization=cfg.data.normalization,
         grouping=grouping,
         n_docs=len(docs),
     )

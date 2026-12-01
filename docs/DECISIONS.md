@@ -357,6 +357,18 @@ alternatives considered, reason. Newest at the bottom.
   items dominate a quantity the scheduler applies to token totals).
 - **Reason:** approved by the human on 2026-12-01.
 
+### 2026-12-01 · P5 · All text is NFC-normalised after loading
+- **Decision:** `load_parallel` applies Unicode NFC to every text after the alignment checks
+  (config `normalization: NFC`, the default; `none` keeps the raw text). Recorded as
+  `data_normalization` in run.json and kappa.yaml; a run refuses to resume with a different
+  form. Approved by the human.
+- **Why:** IndicGenBench stores many Bengali, Assamese and Punjabi letters in a non-NFC form;
+  Sarvam-1 (SentencePiece) counts the forms differently, so un-normalised text measured the
+  dataset's encoding, not the language (run 20261201T164253Z vs Johny et al., see
+  docs/notes/p5-johny-comparison.md). Byte-level BPE counts were unaffected in a check.
+- **Alternatives:** raw text (measures storage accidents); NFKC (also folds compatibility
+  characters, which changes content, not just encoding).
+
 ## Ideas
 
 (Ideas that belong to later phases go here instead of being built now.)

@@ -28,6 +28,7 @@ class DataConfig:
     n_docs: int
     p: int = 3  # prompt sentences per document
     q: int = 2  # forced output sentences per document
+    normalization: Literal["NFC", "none"] = "NFC"  # Unicode form applied to every text
 
     def validate(self, prefix: str = "") -> None:
         _require(self.source in SOURCES, f"{prefix}source", f"expected one of {sorted(SOURCES)}")

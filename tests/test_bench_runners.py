@@ -142,6 +142,7 @@ def test_cli_runs_an_experiment_and_report(tiny_llama_dir: Path, tmp_path: Path)
     assert meta["data_source"] == "indicgenbench_flores_in"
     assert meta["data_revision"] == SOURCES["indicgenbench_flores_in"].revision
     assert meta["grouping"] == "consecutive" and meta["num_blocks"] > 0
+    assert meta["data_normalization"] == "NFC"
     summary = json.loads((run_dir / "summary.json").read_text(encoding="utf-8"))
     validate_summary(summary)
     lat = summary["miniserve"]["latency"]

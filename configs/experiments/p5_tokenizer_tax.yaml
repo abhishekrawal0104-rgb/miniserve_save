@@ -10,6 +10,7 @@ source: flores_plus
 split: devtest
 fallback_source: indicgenbench_flores_in
 fallback_split: test
+normalization: NFC  # Unicode form applied before tokenizing (approved 2026-12-01)
 registry: configs/tokenizers.yaml
 kappa_out: configs/calibration/kappa.yaml
 n_boot: 2000

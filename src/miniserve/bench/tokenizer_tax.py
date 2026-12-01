@@ -96,6 +96,7 @@ class TokenizerStudyConfig:
     n_boot: int = 2000
     seed: int = 0
     max_items: int | None = None  # for tests and quick looks; None = every item
+    normalization: Literal["NFC", "none"] = "NFC"  # Unicode form applied before tokenizing
 
     def validate(self, prefix: str = "") -> None:
         _require(bool(self.name), f"{prefix}name", "must not be empty")
@@ -175,14 +176,15 @@ def load_study_data(cfg: TokenizerStudyConfig, *, data_dir: str | Path,
     """FLORES+ (or the configured source); on an *access* error only, the fallback source."""
     try:
         items = load_parallel(cfg.source, cfg.split, cfg.langs, data_dir=data_dir,
-                              download=download)
+                              download=download, normalization=cfg.normalization)
         data = StudyData(items, cfg.source, cfg.split)
     except DataAccessError as exc:
         if cfg.fallback_source is None:
             raise
         logger.warning("%s; using fallback %s/%s", exc, cfg.fallback_source, cfg.fallback_split)
         items = load_parallel(cfg.fallback_source, cfg.fallback_split, cfg.langs,
-                              data_dir=data_dir, download=download)
+                              data_dir=data_dir, download=download,
+                              normalization=cfg.normalization)
         data = StudyData(items, cfg.fallback_source, cfg.fallback_split, str(exc))
     if cfg.max_items is not None:
         data.items = data.items[: cfg.max_items]
@@ -293,7 +295,8 @@ def kappa_table(summary: dict[str, Any], *, run_dir: Path, meta: dict[str, Any])
         "source_run": f"{meta['experiment']}/{meta['run_id']}",
         "source_path": run_dir.as_posix(),
         "definition": KAPPA_DEFINITION,
-        "data": {k: meta.get(k) for k in ("data_source", "data_split", "data_revision")},
+        "data": {k: meta.get(k) for k in ("data_source", "data_split", "data_revision",
+                                          "data_normalization")},
         "tokenizers": {name: meta.get("tokenizers", {}).get(name) for name in block},
         "tokenizers_pending": meta.get("tokenizers_pending", []),
         "kappa": {name: {lang: v["kappa"]["value"] for lang, v in sorted(langs.items())}
@@ -336,6 +339,9 @@ def run_tokenizer_study(cfg: TokenizerStudyConfig, run: Run, *, data_dir: str | 
     for name in selected:
         counters[name], infos[name] = load_counter(registry[name])
     meta = run.read_meta()
+    if meta.get("data_normalization") not in (None, cfg.normalization):
+        raise ValueError(f"this run used {meta['data_normalization']} text; resuming it with "
+                         f"{cfg.normalization} would mix normalisations. Start a new run.")
     if meta.get("data_source") not in (None, data.source):
         raise ValueError(f"this run counted {meta['data_source']} items; resuming it with "
                          f"{data.source} would mix datasets. Start a new run instead.")
@@ -349,6 +355,7 @@ def run_tokenizer_study(cfg: TokenizerStudyConfig, run: Run, *, data_dir: str | 
         data_split=data.split,
         data_requested=f"{cfg.source}/{cfg.split}",
         data_fallback_reason=data.fallback_reason,
+        data_normalization=cfg.normalization,
         n_items=len(data.items),
         langs=list(cfg.langs),
         tokenizers={**done_before, **infos},

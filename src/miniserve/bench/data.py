@@ -22,6 +22,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -58,6 +59,12 @@ IGB_LANGS: dict[str, str] = {
     "gu": "guj_Gujr", "kn": "kan_Knda", "ml": "mal_Mlym", "or": "ory_Orya", "pa": "pan_Guru",
     "ur": "urd_Arab", "as": "asm_Beng",
 }
+
+
+# Unicode normalisation applied to every text after loading (approved 2026-12-01): sources
+# store the same letters composed or decomposed (e.g. IndicGenBench Bengali nukta letters), and
+# SentencePiece tokenizers count the two forms differently. "none" keeps the raw text.
+NORMALIZATIONS = ("NFC", "none")
 
 
 class DataError(RuntimeError):
@@ -140,8 +147,27 @@ def load_parallel(
     *,
     data_dir: str | Path = "data",
     download: bool = True,
+    normalization: str = "NFC",
 ) -> list[ParallelItem]:
-    """Items with texts for ``langs`` (English is always included, for EEW)."""
+    """Items with texts for ``langs`` (English is always included, for EEW), Unicode-normalised
+    with ``normalization`` (alignment checks run on the raw text first)."""
+    if normalization not in NORMALIZATIONS:
+        raise DataError(f"normalization must be one of {NORMALIZATIONS}, got {normalization!r}")
+    items = _load_raw(source, split, langs, data_dir=data_dir, download=download)
+    return normalize_items(items, normalization)
+
+
+def normalize_items(items: list[ParallelItem], form: str) -> list[ParallelItem]:
+    if form == "none":
+        return items
+    return [ParallelItem(it.item_id, it.doc_id,
+                         {k: unicodedata.normalize(form, v) for k, v in it.texts.items()})
+            for it in items]
+
+
+def _load_raw(
+    source: str, split: str, langs: list[str], *, data_dir: str | Path, download: bool
+) -> list[ParallelItem]:
     if source == "in22_gen":
         raise NotImplementedError(
             "IN22-Gen loader not implemented: the dataset is gated and its file layout has not "

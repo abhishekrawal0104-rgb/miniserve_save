@@ -201,6 +201,7 @@ def test_study_end_to_end_with_fallback_resume_and_kappa(
     assert meta["data_source"] == "indicgenbench_flores_in" and meta["data_split"] == "test"
     assert "gated" in meta["data_fallback_reason"]
     assert meta["data_requested"] == "flores_plus/devtest"
+    assert meta["data_normalization"] == "NFC"
     assert meta["tokenizers_pending"] == ["bytes_bos"] and meta["n_items"] == len(ENG)
 
     run_main(common + ["--resume", str(run_dir)])  # gated access arrived: add the rest
@@ -219,6 +220,7 @@ def test_study_end_to_end_with_fallback_resume_and_kappa(
     assert kappa == yaml.safe_load((run_dir / "kappa.yaml").read_text(encoding="utf-8"))
     assert kappa["source_run"] == f"tok_study/{meta['run_id']}"
     assert kappa["data"]["data_source"] == "indicgenbench_flores_in"
+    assert kappa["data"]["data_normalization"] == "NFC"
     for name in ("bytes", "bytes_bos"):
         for lang in ("eng_Latn", "hin_Deva"):
             assert kappa["kappa"][name][lang] == summary["tokenizer_tax"][name][lang]["kappa"][

@@ -190,3 +190,25 @@ def test_online_workload_mix_and_clients() -> None:
     }
     assert len({w.work.work_id for w in wl}) == len(wl), "online work ids must be unique"
     assert not math.isnan(wl[-1].arrival_ms)
+
+
+def test_load_parallel_normalises_unicode_after_alignment(tmp_path: Path) -> None:
+    """Bengali YYA (U+09DF) is a composition exclusion: NFC stores it as YA + NUKTA. Sources
+    differ in which form they use; the loader makes every text NFC unless asked not to."""
+    import unicodedata
+
+    raw = "য়া"  # composed YYA + AA sign, as some sources store it
+    src = SOURCES["indicgenbench_flores_in"]
+    local = tmp_path / "indicgenbench_flores_in" / src.revision[:12]
+    _igb_file(local / "flores_en_hi_test.json", [(e, f"h-{e}") for e in ENG], "hi")
+    _igb_file(local / "flores_en_bn_test.json", [(e, raw) for e in ENG], "bn")
+    langs = ["eng_Latn", "ben_Beng"]
+    nfc = load_parallel("indicgenbench_flores_in", "test", langs, data_dir=tmp_path,
+                        download=False)
+    assert nfc[0].texts["ben_Beng"] == unicodedata.normalize("NFC", raw) != raw
+    kept = load_parallel("indicgenbench_flores_in", "test", langs, data_dir=tmp_path,
+                         download=False, normalization="none")
+    assert kept[0].texts["ben_Beng"] == raw
+    with pytest.raises(DataError, match="normalization"):
+        load_parallel("indicgenbench_flores_in", "test", langs, data_dir=tmp_path,
+                      download=False, normalization="NFKC")
