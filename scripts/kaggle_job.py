@@ -338,7 +338,14 @@ def push_job(user: str, job: str, command: str, accelerator: str, expect_gpu: st
     _write_json(kernel_dir / "kernel-metadata.json", meta)
     out = kaggle_cli("kernels", "push", "-p", str(kernel_dir))
     logger.info("%s", out.stdout.strip())
+    check_push_output(out.stdout + out.stderr)
     return meta["id"]
+
+
+def check_push_output(text: str) -> None:
+    """The Kaggle CLI exits 0 even when it refuses a push; read its message instead."""
+    if "push error" in text.lower() or "successfully pushed" not in text.lower():
+        raise JobError(f"Kaggle refused the job: {text.strip()}")
 
 
 def job_status(kernel_id: str) -> str:

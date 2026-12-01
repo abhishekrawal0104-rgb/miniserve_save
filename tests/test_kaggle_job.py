@@ -225,3 +225,21 @@ def test_wait_gives_up_after_many_unknown(monkeypatch: pytest.MonkeyPatch) -> No
     monkeypatch.setattr(kj.time, "sleep", lambda s: None)
     with pytest.raises(kj.JobError, match="no valid status"):
         kj.wait_for("alice/miniserve-x", poll_s=0, timeout_h=1, max_unknown=3)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Kernel push error: Maximum batch GPU session count of 2 reached.",
+        "Kernel push error: Notebook not found",
+    ],
+)
+def test_refused_push_raises_instead_of_reporting_submitted(text: str) -> None:
+    with pytest.raises(kj.JobError, match="refused"):
+        kj.check_push_output(text)
+
+
+def test_accepted_push_passes() -> None:
+    kj.check_push_output(
+        "Kernel version 1 successfully pushed.  Please check progress at https://www.kaggle.com/x"
+    )
