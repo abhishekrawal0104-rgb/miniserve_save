@@ -46,7 +46,12 @@ FIGURES = [
 def _fmt(cell: dict[str, float] | None) -> str:
     if not cell:
         return "-"
-    return f"{cell['median']:.4g} [{cell['ci_lo']:.4g}, {cell['ci_hi']:.4g}]"
+    est = next(cell[k] for k in ("median", "mean", "value") if k in cell)
+    return f"{est:.4g} [{cell['ci_lo']:.4g}, {cell['ci_hi']:.4g}]"
+
+
+def _est(cell: dict[str, float]) -> float:
+    return next(cell[k] for k in ("median", "mean", "value") if k in cell)
 
 
 def _table(block: dict[str, Any], cols: list[tuple[str, str]]) -> list[str]:
@@ -93,10 +98,94 @@ def _bar_chart(block: dict[str, Any], metric: str, title: str, path: Path, run_i
     plt.close(fig)
 
 
+# ----------------------------------------------------------------------------- tokenizer study
+
+TOKENIZER_TABLES = [
+    ("rho", "Token parity rho_L (median over items of tok_L / tok_en)"),
+    ("rho_mean", "Token parity, mean over items"),
+    ("tokens_per_eew", "Tokens per English-equivalent word (total tokens / total EEW)"),
+    ("kappa", "kappa: EEW per token (total EEW / total tokens), used by CF-VTC"),
+    ("tokens_per_item", "Tokens per item (median)"),
+]
+
+
+def _lang_by_tokenizer_table(block: dict[str, Any], metric: str) -> list[str]:
+    names = sorted(block)
+    langs = sorted({lang for v in block.values() for lang in v})
+    lines = ["| lang | " + " | ".join(names) + " |", "|---" * (len(names) + 1) + "|"]
+    for lang in langs:
+        cells = [_fmt(block[n].get(lang, {}).get(metric)) for n in names]
+        lines.append(f"| {lang} | " + " | ".join(cells) + " |")
+    return lines
+
+
+def _parity_panels(block: dict[str, Any], path: Path, run_id: str) -> None:
+    """Small multiples: one panel per tokenizer, languages and the rho scale shared by every
+    panel (so bars compare across tokenizers), median rho with its 95% CI, and a reference line
+    at parity (1.0). One colour: panels, not hues, separate tokenizers."""
+    names = sorted(block)
+    langs = sorted({lang for v in block.values() for lang in v})
+    fig, axes = plt.subplots(1, len(names), figsize=(2.3 * len(names) + 1.2, 0.28 * len(langs)
+                             + 1.4), dpi=150, sharex=True, sharey=True, squeeze=False)
+    for ax, name in zip(axes[0], names, strict=True):
+        ys = [i for i, lang in enumerate(langs) if "rho" in block[name].get(lang, {})]
+        cells = [block[name][langs[i]]["rho"] for i in ys]
+        med = [c["median"] for c in cells]
+        err = [[c["median"] - c["ci_lo"] for c in cells], [c["ci_hi"] - c["median"] for c in cells]]
+        ax.barh(ys, med, height=0.55, color=SERIES, xerr=err, ecolor=INK_2, capsize=2,
+                error_kw={"elinewidth": 1})
+        ax.axvline(1.0, color=INK_2, linewidth=1, linestyle=(0, (3, 2)))
+        ax.set_title(name, color=INK, fontsize=9, loc="left")
+        ax.grid(axis="x", color=GRID, linewidth=0.8)
+        ax.set_axisbelow(True)
+        for side in ("top", "right", "left"):
+            ax.spines[side].set_visible(False)
+        ax.spines["bottom"].set_color(AXIS)
+        ax.tick_params(colors=INK_2, labelsize=7, length=0)
+    axes[0][0].set_yticks(range(len(langs)), langs)
+    axes[0][0].invert_yaxis()
+    fig.suptitle("Token parity with English (rho_L; 1.0 = same number of tokens)", x=0.01,
+                 ha="left", fontsize=10, color=INK)
+    fig.text(0.99, 0.01, f"run {run_id} · median, 95% CI", ha="right", fontsize=6, color=INK_2)
+    fig.tight_layout()
+    fig.savefig(path)
+    plt.close(fig)
+
+
+def write_tokenizer_report(run_dir: Path, summary: dict[str, Any], meta: dict[str, Any]) -> Path:
+    block = summary["tokenizer_tax"]
+    run_id = meta["run_id"]
+    data = (f"{meta.get('data_source')}/{meta.get('data_split')} @ "
+            f"{str(meta.get('data_revision'))[:12]}, {meta.get('n_items')} items")
+    lines = [
+        f"# {meta['experiment']} — run {run_id}",
+        "",
+        f"- commit `{meta.get('git_commit')}` (dirty: {meta.get('git_dirty')}), CPU only",
+        f"- data: {data}",
+    ]
+    if meta.get("data_fallback_reason"):
+        lines.append(f"- fallback data used because: {meta['data_fallback_reason']}")
+    pending = meta.get("tokenizers_pending") or []
+    if pending:
+        lines.append(f"- tokenizers not yet run: {', '.join(pending)}")
+    lines.append("- cells: estimate [95% bootstrap CI over items]")
+    for metric, title in TOKENIZER_TABLES:
+        lines += ["", f"## {title}", ""] + _lang_by_tokenizer_table(block, metric)
+    figures = run_dir / "figures"
+    figures.mkdir(exist_ok=True)
+    _parity_panels(block, figures / "tokenizer_parity.png", run_id)
+    lines += ["", "![Token parity](figures/tokenizer_parity.png)"]
+    report = run_dir / "report.md"
+    report.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return report
+
+
 def write_report(run_dir: str | Path) -> Path:
     run_dir = Path(run_dir)
     summary = json.loads((run_dir / "summary.json").read_text(encoding="utf-8"))
     meta = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+    if "tokenizer_tax" in summary:
+        return write_tokenizer_report(run_dir, summary, meta)
     run_id = meta["run_id"]
     lines = [
         f"# {meta['experiment']} — run {run_id}",

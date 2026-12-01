@@ -51,6 +51,18 @@ RAW_FIELDS: dict[str, tuple[type | None, ...]] = {
 }
 
 
+# tokens.jsonl (tokenizer study): one row per tokenizer x language x item
+TOKEN_FIELDS: dict[str, tuple[type | None, ...]] = {
+    "tokenizer": (str,),
+    "lang": (str,),
+    "item_id": (str,),
+    "n_tokens": (int,),
+    "eew": _NUM,
+    "native_words": (int,),
+    "chars": (int,),
+}
+
+
 class SchemaError(ValueError):
     """A record would put unexpected fields or text into results/."""
 
@@ -61,10 +73,23 @@ def _check_string(value: str, where: str) -> None:
 
 
 def validate_raw(record: Mapping[str, Any]) -> None:
+    validate_record(record, RAW_FIELDS)
+
+
+def validate_token_row(record: Mapping[str, Any]) -> None:
+    missing = TOKEN_FIELDS.keys() - record.keys()
+    if missing:
+        raise SchemaError(f"token row is missing {sorted(missing)}")
+    validate_record(record, TOKEN_FIELDS)
+
+
+def validate_record(
+    record: Mapping[str, Any], fields: Mapping[str, tuple[type | None, ...]]
+) -> None:
     for key, value in record.items():
-        allowed = RAW_FIELDS.get(key)
+        allowed = fields.get(key)
         if allowed is None:
-            raise SchemaError(f"unknown field {key!r} (allowed: {sorted(RAW_FIELDS)})")
+            raise SchemaError(f"unknown field {key!r} (allowed: {sorted(fields)})")
         if value is None:
             if None not in allowed:
                 raise SchemaError(f"{key}: must not be null")
@@ -102,4 +127,15 @@ class RawWriter(JsonlWriter):
         super().write(record)
 
     def __enter__(self) -> RawWriter:
+        return self
+
+
+class TokenWriter(JsonlWriter):
+    """JsonlWriter that validates every tokens.jsonl row against TOKEN_FIELDS."""
+
+    def write(self, record: Mapping[str, Any]) -> None:
+        validate_token_row(record)
+        super().write(record)
+
+    def __enter__(self) -> TokenWriter:
         return self

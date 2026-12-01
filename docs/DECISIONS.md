@@ -334,6 +334,29 @@ alternatives considered, reason. Newest at the bottom.
 - **Reason:** the batch exercises chunked prefill, paging and mixed batches, which is what M1
   measures. The logit gap separates float16 near-ties from real bugs.
 
+### 2026-12-01 · P5 · IndicGenBench FLORES-IN files are shuffled per language
+- **Finding:** every `flores_en_<xx>_test.json` holds the same 1,012 unique English sentences,
+  but each file in its own order (0–3 positions agree with the en->hi file). Positional
+  alignment, used until now, would have paired different sentences.
+- **Decision:** join languages on the exact English sentence; the en->hi file's order defines
+  the item ids (so P4a's English-only ids are unchanged), and it is always read. A file whose
+  English set differs or repeats a sentence is an error.
+- **Consequence for M1/P6:** "consecutive" documents built from IndicGenBench are probably not
+  article-coherent (the en->hi order is likely shuffled too). Costs per EEW are unaffected
+  (content is still identical across languages), but prompts are not natural paragraphs.
+  Prefer FLORES+ (which has article URLs) for P6 once HF_TOKEN is set.
+
+### 2026-12-01 · P5 · Tokenizer study design
+- **Decision:** count tokens with `add_special_tokens=False` (tiktoken: `encode_ordinary`);
+  download tokenizer files only. One pass, since counts are deterministic; CIs bootstrap
+  items (2,000 resamples, seed 0). kappa = total EEW / total tokens (approved); the median of
+  per-item EEW/token is stored next to it. Resume unit = (tokenizer, language); gated
+  tokenizers are added later to the same run with `--resume`. FLORES+ -> IndicGenBench
+  fallback happens only on an access error and is recorded in run.json.
+- **Alternatives:** 3 identical repeats (no information); median-of-items kappa (lets short
+  items dominate a quantity the scheduler applies to token totals).
+- **Reason:** approved by the human on 2026-12-01.
+
 ## Ideas
 
 (Ideas that belong to later phases go here instead of being built now.)

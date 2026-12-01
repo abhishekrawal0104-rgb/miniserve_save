@@ -14,6 +14,8 @@ import argparse
 import logging
 from pathlib import Path
 
+import yaml
+
 from miniserve.bench.data import ENGLISH, SOURCES, load_parallel
 from miniserve.bench.experiment import ExperimentConfig
 from miniserve.bench.offline import run_offline, run_timed_offline, warm_up, write_summary
@@ -116,6 +118,23 @@ def run_experiment(cfg: ExperimentConfig, args: argparse.Namespace) -> Path:
     return run.path
 
 
+def run_tokenizer_experiment(config_path: str, args: argparse.Namespace) -> Path:
+    from miniserve.bench.tokenizer_tax import TokenizerStudyConfig, run_tokenizer_study
+
+    cfg = load_yaml(config_path, TokenizerStudyConfig)
+    if args.resume:
+        run = resume_run(args.resume)
+    else:  # CPU only: no model, so no dtype or attention backend
+        run = create_run(cfg.name, cfg, seed=cfg.seed, dtype="n/a", attention_backend="n/a",
+                         results_root=args.results_root)
+    only = args.tokenizers.split(",") if args.tokenizers else None
+    run_tokenizer_study(cfg, run, data_dir=args.data_dir, download=not args.no_download,
+                        only=only)
+    run.finish()
+    logger.info("finished %s", run.path)
+    return run.path
+
+
 def main(argv: list[str] | None = None) -> Path:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
     parser = argparse.ArgumentParser(description="Run a MiniServe experiment config")
@@ -125,7 +144,17 @@ def main(argv: list[str] | None = None) -> Path:
     parser.add_argument("--data-dir", default="data")
     parser.add_argument("--no-download", action="store_true",
                         help="use only files already under --data-dir")
+    parser.add_argument("--tokenizers",
+                        help="tokenizer study only: comma-separated subset to run now")
     args = parser.parse_args(argv)
+    with open(args.config, encoding="utf-8") as fh:
+        study = (yaml.safe_load(fh) or {}).get("study")
+    if study == "tokenizer_tax":
+        return run_tokenizer_experiment(args.config, args)
+    if study is not None:
+        raise SystemExit(f"unknown study {study!r}")
+    if args.tokenizers:
+        raise SystemExit("--tokenizers applies to tokenizer studies only")
     cfg = load_yaml(args.config, ExperimentConfig)
     if ENGLISH not in cfg.data.langs:
         logger.info("English is loaded anyway: EEW is defined on the English side")

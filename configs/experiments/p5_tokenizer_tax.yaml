@@ -1,0 +1,16 @@
+# P5 tokenizer study (ROADMAP 2A), CPU only. 13 languages (ARCHITECTURE 8.1) x 5 tokenizers.
+# Data: FLORES+ devtest; if it cannot be accessed (gated), IndicGenBench FLORES-IN test, and
+# run.json records which was used and why. kappa = total EEW / total tokens (approved 2026-12-01).
+name: p5_tokenizer_tax
+study: tokenizer_tax
+tokenizers: [qwen2.5, llama3.2, gemma3, sarvam1, o200k_base]
+langs: [eng_Latn, hin_Deva, ben_Beng, tam_Taml, tel_Telu, mar_Deva, guj_Gujr, kan_Knda,
+        mal_Mlym, ory_Orya, pan_Guru, urd_Arab, asm_Beng]
+source: flores_plus
+split: devtest
+fallback_source: indicgenbench_flores_in
+fallback_split: test
+registry: configs/tokenizers.yaml
+kappa_out: configs/calibration/kappa.yaml
+n_boot: 2000
+seed: 0

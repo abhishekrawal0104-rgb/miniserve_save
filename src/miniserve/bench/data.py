@@ -10,8 +10,9 @@ Sources:
   ``url``.
 - ``indicgenbench_flores_in``: google/IndicGenBench_flores_in (open, CC BY-SA 4.0). Files
   ``flores_en_<xx>_<split>.json`` with ``examples: [{source, target, ...}]``. No ids or article
-  information: the item id is the position, and the English side must be identical across
-  language files (checked).
+  information. Each file shuffles the same English sentences differently, so languages are
+  joined on the exact English sentence and the item id is the position in the en->hi file
+  (the same set of unique English sentences in every file is checked).
 - ``in22_gen``: gated; its file layout could not be inspected without a token, so the loader
   raises NotImplementedError instead of guessing.
 """
@@ -63,6 +64,10 @@ class DataError(RuntimeError):
     """Dataset files are missing, inconsistent or not aligned across languages."""
 
 
+class DataAccessError(DataError):
+    """A gated dataset cannot be downloaded: no HF_TOKEN, or its terms are not accepted."""
+
+
 @dataclass(frozen=True)
 class ParallelItem:
     item_id: str
@@ -89,24 +94,35 @@ def parse_flores_plus(files: dict[str, Path], split: str) -> list[ParallelItem]:
 
 
 def parse_indicgenbench(files: dict[str, Path], split: str) -> list[ParallelItem]:
-    """``files`` maps IndicGenBench codes (hi, bn, ...) to their en->xx files."""
-    english: list[str] | None = None
-    targets: dict[str, list[str]] = {}
+    """``files`` maps IndicGenBench codes (hi, bn, ...) to their en->xx files; ``hi`` is required.
+
+    Every file holds the same English sentences, but each in its own shuffled order. Items are
+    therefore joined on the exact English sentence (never on position), and ordered as in the
+    en->hi file, whose positions are the item ids. A file whose English set differs from the
+    reference, or that repeats a sentence, is an error.
+    """
+    if "hi" not in files:
+        raise DataError("the en->hi file is the reference order for IndicGenBench item ids")
+    reference = _igb_pairs(files["hi"])
+    english = [en for en, _ in reference]
+    targets: dict[str, dict[str, str]] = {}
     for code, path in files.items():
-        examples = json.loads(Path(path).read_text(encoding="utf-8"))["examples"]
-        sources = [ex["source"] for ex in examples]
-        if english is None:
-            english = sources
-        elif sources != english:
-            raise DataError(f"English sources in {Path(path).name} differ from the other files")
-        targets[IGB_LANGS[code]] = [ex["target"] for ex in examples]
-    if english is None:
-        raise DataError("no IndicGenBench files given")
+        pairs = reference if code == "hi" else _igb_pairs(path)
+        by_en = dict(pairs)
+        if len(by_en) != len(pairs) or by_en.keys() != set(english):
+            raise DataError(f"English sources in {Path(path).name} are not the same set of "
+                            "unique sentences as in the en->hi file")
+        targets[IGB_LANGS[code]] = by_en
     items = []
     for i, en in enumerate(english):
-        texts = {ENGLISH: en, **{lang: t[i] for lang, t in targets.items()}}
+        texts = {ENGLISH: en, **{lang: t[en] for lang, t in targets.items()}}
         items.append(ParallelItem(f"indicgenbench_flores_in:{split}:{i}", None, texts))
     return items
+
+
+def _igb_pairs(path: Path) -> list[tuple[str, str]]:
+    examples = json.loads(Path(path).read_text(encoding="utf-8"))["examples"]
+    return [(ex["source"], ex["target"]) for ex in examples]
 
 
 def _read_jsonl(path: Path) -> list[dict]:
@@ -146,12 +162,12 @@ def load_parallel(
     unknown = set(wanted) - {ENGLISH} - {IGB_LANGS[c] for c in codes}
     if unknown:
         raise DataError(f"IndicGenBench FLORES-IN has no {sorted(unknown)}")
-    codes = codes or ["hi"]  # English only: read the English side of the en->hi file
-    paths = {c: _fetch(src, f"flores_en_{c}_{split}.json", local, download) for c in codes}
+    fetch = sorted(set(codes) | {"hi"})  # en->hi is always read: it fixes the item order
+    paths = {c: _fetch(src, f"flores_en_{c}_{split}.json", local, download) for c in fetch}
     items = parse_indicgenbench(paths, split)
-    if wanted == [ENGLISH]:
-        items = [ParallelItem(i.item_id, i.doc_id, {ENGLISH: i.texts[ENGLISH]}) for i in items]
-    return items
+    keep = set(wanted)
+    return [ParallelItem(i.item_id, i.doc_id, {k: v for k, v in i.texts.items() if k in keep})
+            for i in items]
 
 
 def _fetch(src: DataSource, filename: str, local: Path, download: bool) -> Path:
@@ -164,12 +180,22 @@ def _fetch(src: DataSource, filename: str, local: Path, download: bool) -> Path:
 
     token = os.environ.get("HF_TOKEN")
     if src.gated and not token:
-        raise DataError(
+        raise DataAccessError(
             f"{src.repo_id} is gated: accept its terms on Hugging Face and set HF_TOKEN"
         )
+    from huggingface_hub.errors import GatedRepoError, HfHubHTTPError
+
     logger.info("downloading %s/%s@%s into %s", src.repo_id, filename, src.revision[:12], local)
-    hf_hub_download(
-        repo_id=src.repo_id, filename=filename, repo_type="dataset", revision=src.revision,
-        local_dir=local, token=token,
-    )
+    try:
+        hf_hub_download(
+            repo_id=src.repo_id, filename=filename, repo_type="dataset", revision=src.revision,
+            local_dir=local, token=token,
+        )
+    except GatedRepoError as exc:
+        raise DataAccessError(f"no access to {src.repo_id}: accept its terms") from exc
+    except HfHubHTTPError as exc:
+        status = getattr(exc.response, "status_code", None)
+        if status in (401, 403):
+            raise DataAccessError(f"no access to {src.repo_id} (HTTP {status})") from exc
+        raise
     return path

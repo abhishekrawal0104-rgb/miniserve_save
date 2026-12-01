@@ -71,6 +71,29 @@ def paired_ratio(
     return bootstrap_ci(ratios, stat, n_boot, alpha, seed)
 
 
+def ratio_of_sums(
+    num: Mapping[str, float], den: Mapping[str, float], n_boot: int = 2000, alpha: float = 0.05,
+    seed: int = 0,
+) -> CI:
+    """``sum(num) / sum(den)`` over shared items; items are resampled as pairs. Used for
+    kappa (EEW per token): long items weigh more, as they do in a scheduler's token budget."""
+    keys = sorted(set(num) & set(den))
+    if not keys:
+        raise ValueError("ratio_of_sums needs items present in both mappings")
+    pairs = [(num[k], den[k]) for k in keys]
+    if sum(d for _, d in pairs) == 0:
+        raise ValueError("ratio_of_sums: denominator sums to zero")
+    rng = random.Random(seed)
+    boot = []
+    for _ in range(n_boot):
+        sample = rng.choices(pairs, k=len(pairs))
+        d = sum(x for _, x in sample)
+        if d:
+            boot.append(sum(x for x, _ in sample) / d)
+    est = sum(x for x, _ in pairs) / sum(x for _, x in pairs)
+    return float(est), *_percentile_ci(boot, alpha)
+
+
 # ----------------------------------------------------------------------------- RQ1
 
 

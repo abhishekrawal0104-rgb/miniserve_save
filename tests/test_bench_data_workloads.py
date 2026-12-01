@@ -76,6 +76,24 @@ def test_parse_indicgenbench_checks_english_alignment(tmp_path: Path) -> None:
     bad = _igb_file(tmp_path / "flores_en_ta_test.json", [("x", "t")] * 6, "ta")
     with pytest.raises(DataError, match="English"):
         parse_indicgenbench({"hi": hi, "ta": bad}, split="test")
+    with pytest.raises(DataError, match="en->hi"):
+        parse_indicgenbench({"bn": bn}, split="test")
+
+
+def test_parse_indicgenbench_joins_shuffled_files_on_the_english_sentence(tmp_path: Path) -> None:
+    """The real files each shuffle the same English sentences differently."""
+    hi = _igb_file(tmp_path / "flores_en_hi_test.json", [(e, f"h-{e}") for e in ENG], "hi")
+    shuffled = ENG[3:] + ENG[:3]
+    bn = _igb_file(tmp_path / "flores_en_bn_test.json", [(e, f"b-{e}") for e in shuffled], "bn")
+    items = parse_indicgenbench({"bn": bn, "hi": hi}, split="test")
+    assert [it.texts["eng_Latn"] for it in items] == ENG  # en->hi order fixes the ids
+    for it in items:
+        en = it.texts["eng_Latn"]
+        assert it.texts == {"eng_Latn": en, "hin_Deva": f"h-{en}", "ben_Beng": f"b-{en}"}
+    dup = _igb_file(tmp_path / "flores_en_ta_test.json",
+                    [(e, "t") for e in ENG[:5] + ENG[:1]], "ta")
+    with pytest.raises(DataError, match="unique"):
+        parse_indicgenbench({"hi": hi, "ta": dup}, split="test")
 
 
 def test_load_parallel_uses_local_copy_under_data_dir(tmp_path: Path) -> None:
