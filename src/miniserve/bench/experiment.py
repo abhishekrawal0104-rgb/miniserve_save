@@ -72,10 +72,15 @@ class ExperimentConfig:
     engine: EngineConfig
     data: DataConfig
     workload: WorkloadConfig = field(default_factory=WorkloadConfig)
-    system: Literal["miniserve"] = "miniserve"  # hf and vllm runners arrive in P4b
+    system: Literal["miniserve", "hf", "vllm"] = "miniserve"
 
     def validate(self, prefix: str = "") -> None:
         _require(bool(self.name), f"{prefix}name", "must not be empty")
+        modes = set(self.workload.modes)
+        _require(self.system == "miniserve" or "online" not in modes, f"{prefix}workload.modes",
+                 f"online mode runs on MiniServe only, not {self.system}")
+        _require(self.system != "hf" or "throughput" not in modes, f"{prefix}workload.modes",
+                 "HF generate has no continuous batching: use latency mode only")
         self.engine.validate(f"{prefix}engine.")
         self.data.validate(f"{prefix}data.")
         self.workload.validate(f"{prefix}workload.")

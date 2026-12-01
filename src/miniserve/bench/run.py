@@ -2,9 +2,10 @@
 
     python -m miniserve.bench.run --config configs/experiments/<name>.yaml [--resume RUN_DIR]
 
-Steps: load and validate the config -> build the engine (model, KV pool) -> create or resume the
-run folder (run.json records the dtype, backend, KV blocks, data source and revision actually
-used) -> load data, build documents and requests -> offline and/or online runs -> summary.json.
+Steps: load and validate the config -> build the system (MiniServe engine, HF ``generate`` or
+vLLM, per ``system:``) -> create or resume the run folder (run.json records the dtype, backend,
+KV blocks, data source and revision actually used) -> load data, build documents and requests ->
+offline and/or online runs -> summary.json.
 """
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ from pathlib import Path
 
 from miniserve.bench.data import ENGLISH, SOURCES, load_parallel
 from miniserve.bench.experiment import ExperimentConfig
-from miniserve.bench.offline import run_offline, warm_up, write_summary
+from miniserve.bench.offline import run_offline, run_timed_offline, warm_up, write_summary
 from miniserve.bench.online import run_online
 from miniserve.bench.records import TaggedWriter
 from miniserve.bench.workloads import build_documents, build_online_workload, build_requests
@@ -42,8 +43,26 @@ def _open_run(cfg: ExperimentConfig, args: argparse.Namespace) -> Run:
     )
 
 
+def _build_system(cfg: ExperimentConfig):
+    if cfg.system == "hf":
+        from miniserve.bench.hf_baseline import HFRunner
+
+        return HFRunner(cfg.engine)
+    if cfg.system == "vllm":
+        from miniserve.bench.vllm_crosscheck import VLLMRunner  # needs the vLLM environment
+
+        return VLLMRunner(cfg.engine)
+    return LLMEngine.from_config(cfg.engine)
+
+
+def _system_meta(system) -> dict:
+    if isinstance(system, LLMEngine):  # what actually runs, not what was asked
+        return {"attention_backend": system.attention_backend, "num_blocks": system.num_blocks}
+    return system.meta()
+
+
 def run_experiment(cfg: ExperimentConfig, args: argparse.Namespace) -> Path:
-    engine = LLMEngine.from_config(cfg.engine)
+    engine = _build_system(cfg)
     run = _open_run(cfg, args)
     src = SOURCES[cfg.data.source]
     items = load_parallel(cfg.data.source, cfg.data.split, cfg.data.langs,
@@ -53,8 +72,8 @@ def run_experiment(cfg: ExperimentConfig, args: argparse.Namespace) -> Path:
         raise ValueError(f"only {len(docs)} documents available, config asks for "
                          f"{cfg.data.n_docs}")
     run.update_meta(
-        attention_backend=engine.attention_backend,  # what actually runs, not what was asked
-        num_blocks=engine.num_blocks,
+        system=cfg.system,
+        **_system_meta(engine),
         block_size=cfg.engine.block_size,
         data_source=cfg.data.source,
         data_repo=src.repo_id,
@@ -69,10 +88,15 @@ def run_experiment(cfg: ExperimentConfig, args: argparse.Namespace) -> Path:
 
     w = cfg.workload
     offline_modes = [m for m in w.modes if m != "online"]
-    if offline_modes:
+    if offline_modes and not isinstance(engine, LLMEngine):
+        work = [item for lang in cfg.data.langs for item in requests[lang]]
+        run_timed_offline(work, run=run, modes=offline_modes, repeats=w.repeats,
+                          warmup=w.warmup, system=cfg.system, now=engine.now, one=engine.one,
+                          batch=getattr(engine, "batch", None))
+    elif offline_modes:
         work = [item for lang in cfg.data.langs for item in requests[lang]]
         run_offline(engine, work, run=run, modes=offline_modes, repeats=w.repeats,
-                    warmup=w.warmup)
+                    warmup=w.warmup, system=cfg.system)
     if "online" in w.modes:
         mix = w.online.mix or {lang: 1.0 for lang in cfg.data.langs}
         warm_up(engine, [r for rs in requests.values() for r in rs][: w.warmup])

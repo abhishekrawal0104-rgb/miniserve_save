@@ -295,6 +295,45 @@ alternatives considered, reason. Newest at the bottom.
   batch/budget combinations run with `-m slow` and in full runs. Approved by the human.
 - **Reason:** keep `pytest -m "not gpu and not slow"` under about two minutes (68 s now).
 
+### 2026-12-01 · P4b · Baselines emulate forced decoding by token count
+- **Decision:** HF and vLLM generate exactly `n_out` greedy tokens (HF:
+  `min_new_tokens = max_new_tokens = n_out`; vLLM: `min_tokens = max_tokens = n_out`,
+  `ignore_eos`). MiniServe feeds the reference tokens.
+- **Alternatives:** a hand-written forced loop around the HF model (exact tokens, but then it
+  is no longer "HF generate"); free generation (different lengths per system).
+- **Reason:** as PROMPTS.md says, decode cost depends on token count and context length, not
+  on which tokens; all three systems do the same amount of work per request.
+
+### 2026-12-01 · P4b · HF baseline: latency mode only, plain greedy, sdpa
+- **Decision:** the config rejects `system: hf` with throughput or online modes. The checkpoint's
+  generation defaults (Qwen sets sampling and repetition penalty 1.05) are replaced with plain
+  greedy. TTFT comes from a streamer: `generate` calls `put` with the prompt, then once per
+  token after copying it to the CPU, so the second call marks the first token.
+- **Alternatives:** padded static batches for HF throughput (would measure padding waste
+  and the longest request, not serving).
+- **Reason:** HF `generate` is the "no serving system" reference for per-answer latency;
+  continuous-batching throughput is compared against vLLM instead.
+
+### 2026-12-01 · P4b · vLLM cross-check: 0.6.6.post1 in its own venv, MiniServe's settings
+- **Decision:** `requirements-vllm.txt` pins `vllm==0.6.6.post1` (V0 engine, XFormers attention,
+  which runs on T4 / sm75 in float16). `scripts/vllm_job.sh` builds the venv under `/tmp` and
+  installs MiniServe with `--no-deps`. Block size, max_num_seqs, token budget, chunked prefill
+  and memory fraction mirror the MiniServe config; everything else is vLLM's default
+  (CUDA graphs on), recorded in run.json with the attention backend vLLM reports.
+  Timing uses vLLM's per-request metrics; if they are missing the run fails.
+- **Alternatives:** a newer V1 vLLM (weaker T4 support); `enforce_eager` to match MiniServe
+  (hides a real vLLM advantage the cross-check should show).
+- **Reason:** the cross-check is "how far is MiniServe from a production server on the same
+  hardware and settings", so vLLM runs as users run it.
+
+### 2026-12-01 · P4b · GPU equivalence test: one MiniServe batch vs HF one prompt at a time
+- **Decision:** 32 prompts (24 English, 8 other: Hindi, Bengali, Tamil, code, arithmetic),
+  64 greedy tokens with EOS ignored on both sides. MiniServe runs them all in one continuous
+  batch; HF `generate` runs each alone. Every divergence is printed with its position and
+  HF's logit gap between the two tokens.
+- **Reason:** the batch exercises chunked prefill, paging and mixed batches, which is what M1
+  measures. The logit gap separates float16 near-ties from real bugs.
+
 ## Ideas
 
 (Ideas that belong to later phases go here instead of being built now.)

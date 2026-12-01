@@ -1,0 +1,6 @@
+# vLLM cross-check environment (separate from the MiniServe env: vLLM pins its own torch).
+# 0.6.6.post1: V0 engine with the XFormers attention backend, which runs on T4 (sm75) in
+# float16; Qwen2 supported. Build with scripts/vllm_job.sh, which also installs MiniServe
+# with --no-deps on top.
+vllm==0.6.6.post1
+pyyaml
