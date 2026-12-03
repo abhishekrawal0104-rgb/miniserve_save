@@ -393,6 +393,27 @@ alternatives considered, reason. Newest at the bottom.
 - **Alternatives:** write results to /kaggle/working directly (every runner would need a path
   flag); leave the commit null (results without provenance).
 
+### 2026-12-03 · P4b · Batch-size sweep: waves of B, peak KV in use, per-request decode speed
+- **Decision (approved by the human on 2026-12-03):** workload mode `batch` with
+  `batch_sizes` (M1: 1, 4, 16, 64; configs `m1_batch_sweep{,_hf,_vllm}.yaml`, 192 English
+  documents so every B divides them). Each language's documents go in waves of B, submitted at
+  one instant; the next wave starts when the last request of the previous one finishes. One
+  untimed warm-up wave per B. Same model, data, forced lengths, greedy, scheduler settings and
+  repeats (3) for MiniServe, HF and vLLM.
+  - HF: one left-padded `generate` per wave, running to the wave's longest output (static
+    batching); a request finishes at the step that produced its own last token.
+  - Metrics: TTFT; decode tokens/s per request = (n_out - 1) / decode time (also added to
+    latency mode); per repeat, output tokens/s, answers/s, EEW/s = totals / summed wave times.
+  - Peak KV bytes in use per wave: MiniServe and vLLM = most blocks allocated right after a
+    scheduling decision x bytes per block (vLLM read through a probe on its scheduler's
+    `schedule`); HF = its KV cache at the end of the `generate` call, padding included.
+    The reserved pool (MiniServe, vLLM) is in run.json as `num_blocks`. Peak GPU bytes
+    allocated (torch) for MiniServe and HF only; vLLM reserves memory up front.
+- **Alternatives:** concurrency cap (`max_num_seqs = B`, all 192 submitted at once): not
+  possible for HF; synthetic fixed-length prompts: breaks the content-matched design (EEW);
+  vLLM blocks read after `step()`: misses blocks freed inside the step (undercounts).
+- **Order:** these runs start only after the float32 equivalence result (correctness first).
+
 ## Ideas
 
 (Ideas that belong to later phases go here instead of being built now.)

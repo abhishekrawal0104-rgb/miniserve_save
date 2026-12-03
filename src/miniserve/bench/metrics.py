@@ -151,6 +151,14 @@ def tpot_ms(first_token_ms: float, finish_ms: float, n_out: int) -> float | None
     return (finish_ms - first_token_ms) / (n_out - 1)
 
 
+def decode_tokens_per_s(decode_ms: float, n_out: int) -> float | None:
+    """Decode speed of one request: tokens after the first, per second of decode time
+    (the first token belongs to prefill). None when there is no decode phase."""
+    if n_out < 2 or decode_ms <= 0:
+        return None
+    return (n_out - 1) / decode_ms * 1000.0
+
+
 def tpew_ms(first_token_ms: float, finish_ms: float, eew_out: float) -> float:
     """Time per English-equivalent word of output: (finish - first_token) / EEW_out."""
     return (finish_ms - first_token_ms) / eew_out

@@ -4,9 +4,11 @@ Forced decoding is emulated the way the vLLM cross-check does it: greedy generat
 ``n_out`` new tokens (``min_new_tokens = max_new_tokens = n_out``). Decode cost depends on the
 number of tokens and the context length, not on which tokens are produced.
 
-Latency mode only. ``generate`` has no continuous batching and cannot give each request in a
-padded batch its own length, so a "throughput" number for it would measure padding, not
-serving; the config rejects that combination.
+Latency mode, and the batch sweep (``wave``). ``generate`` has no continuous batching, so the
+"everything at once" throughput mode is rejected by the config. In the batch sweep a wave of B
+requests is one left-padded ``generate`` call that runs until the longest forced output in the
+wave is done (HF static batching); each request counts as finished at the step that produced
+its own last token, and the KV cache at the end of the call (padding included) is its peak.
 
 Timing on the ``perf_counter`` clock (ms) with CUDA synchronised around the call. The first
 token time comes from a streamer: ``generate`` calls ``put`` once with the prompt, then once per
@@ -22,7 +24,7 @@ from typing import Any
 
 import torch
 
-from miniserve.bench.records import Timing
+from miniserve.bench.records import Timing, WaveResult
 from miniserve.bench.workloads import WorkItem
 from miniserve.config import EngineConfig
 from miniserve.models.loader import DTYPES, resolve_model_dir
@@ -47,6 +49,36 @@ class _FirstTokenTimer:
 
     def end(self) -> None:
         pass
+
+
+class _StepTimer:
+    """A streamer that records when each generation step's tokens are available."""
+
+    def __init__(self, now) -> None:
+        self.now = now
+        self.calls = 0
+        self.step_times: list[float] = []
+
+    def put(self, value: Any) -> None:
+        self.calls += 1
+        if self.calls > 1:  # call 1 is the prompt
+            self.step_times.append(self.now())
+
+    def end(self) -> None:
+        pass
+
+
+def cache_nbytes(cache: Any) -> int:
+    """Bytes held by a ``generate`` KV cache, across the layouts transformers has used."""
+    if hasattr(cache, "layers"):  # Cache objects, transformers >= 4.56
+        tensors = [t for layer in cache.layers for t in (layer.keys, layer.values)]
+    elif hasattr(cache, "key_cache"):  # DynamicCache before 4.56
+        tensors = [*cache.key_cache, *cache.value_cache]
+    elif isinstance(cache, (tuple, list)):  # legacy tuple of (key, value) per layer
+        tensors = [t for layer in cache for t in layer[:2]]
+    else:
+        raise TypeError(f"cannot size a KV cache of type {type(cache).__name__}")
+    return sum(t.numel() * t.element_size() for t in tensors if t is not None)
 
 
 class HFRunner:
@@ -107,3 +139,38 @@ class HFRunner:
             request_id=f"hf-{self._count}", arrival=start, first_scheduled=start,
             first_token=timer.first_token, finish=finish, n_prompt=len(w.prompt_ids), n_out=n_gen,
         )
+
+    @torch.no_grad()
+    def wave(self, items: list[WorkItem]) -> WaveResult:
+        """One left-padded ``generate`` call for the whole wave (see the module docstring)."""
+        pad = self.model.generation_config.pad_token_id
+        longest = max(len(w.prompt_ids) for w in items)
+        steps = max(w.n_out for w in items)
+        ids = [[pad] * (longest - len(w.prompt_ids)) + list(w.prompt_ids) for w in items]
+        mask = [[0] * (longest - len(w.prompt_ids)) + [1] * len(w.prompt_ids) for w in items]
+        device = self.config.device
+        timer = _StepTimer(self.now)
+        if self._on_cuda:
+            torch.cuda.reset_peak_memory_stats(device)
+        self._sync()
+        start = self.now()
+        out = self.model.generate(
+            torch.tensor(ids, device=device), attention_mask=torch.tensor(mask, device=device),
+            do_sample=False, min_new_tokens=steps, max_new_tokens=steps, streamer=timer,
+            return_dict_in_generate=True,
+        )
+        self._sync()
+        n_gen = out.sequences.shape[1] - longest
+        if n_gen != steps or len(timer.step_times) != steps:
+            raise RuntimeError(f"generate produced {n_gen} tokens in {len(timer.step_times)} "
+                               f"steps, expected {steps}")
+        gpu = torch.cuda.max_memory_allocated(device) if self._on_cuda else None
+        timings = []
+        for w in items:
+            self._count += 1
+            timings.append(Timing(
+                request_id=f"hf-{self._count}", arrival=start, first_scheduled=start,
+                first_token=timer.step_times[0], finish=timer.step_times[w.n_out - 1],
+                n_prompt=len(w.prompt_ids), n_out=w.n_out,
+            ))
+        return WaveResult(timings, cache_nbytes(out.past_key_values), gpu)

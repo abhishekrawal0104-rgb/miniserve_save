@@ -11,8 +11,8 @@ from typing import Literal
 from miniserve.bench.data import SOURCES
 from miniserve.config import ConfigError, EngineConfig
 
-Mode = Literal["latency", "throughput", "online"]
-_MODES = ("latency", "throughput", "online")
+Mode = Literal["latency", "throughput", "online", "batch"]
+_MODES = ("latency", "throughput", "online", "batch")
 
 
 def _require(ok: bool, where: str, message: str) -> None:
@@ -57,6 +57,7 @@ class WorkloadConfig:
     repeats: int = 3
     warmup: int = 5  # requests run before measuring, not recorded
     seed: int = 0
+    batch_sizes: list[int] = field(default_factory=list)  # batch mode: wave sizes
     online: OnlineConfig = field(default_factory=OnlineConfig)
 
     def validate(self, prefix: str = "") -> None:
@@ -64,6 +65,10 @@ class WorkloadConfig:
         _require(bool(self.modes) and not bad, f"{prefix}modes", f"expected a subset of {_MODES}")
         _require(self.repeats >= 3, f"{prefix}repeats", "every benchmark repeats at least 3 times")
         _require(self.warmup >= 0, f"{prefix}warmup", "must be >= 0")
+        if "batch" in self.modes:
+            sizes = self.batch_sizes
+            _require(bool(sizes) and all(b >= 1 for b in sizes) and len(set(sizes)) == len(sizes),
+                     f"{prefix}batch_sizes", "batch mode needs distinct batch sizes >= 1")
         self.online.validate(f"{prefix}online.")
 
 
@@ -81,7 +86,16 @@ class ExperimentConfig:
         _require(self.system == "miniserve" or "online" not in modes, f"{prefix}workload.modes",
                  f"online mode runs on MiniServe only, not {self.system}")
         _require(self.system != "hf" or "throughput" not in modes, f"{prefix}workload.modes",
-                 "HF generate has no continuous batching: use latency mode only")
+                 "HF generate has no continuous batching: use latency or batch mode")
+        if "batch" in modes:
+            sizes = self.workload.batch_sizes
+            _require(all(self.data.n_docs % b == 0 for b in sizes), f"{prefix}data.n_docs",
+                     f"every batch size {sizes} must divide n_docs ({self.data.n_docs}) so "
+                     "every wave has exactly B requests")
+            limit = self.engine.scheduler.max_num_seqs
+            _require(self.system == "hf" or max(sizes, default=0) <= limit,
+                     f"{prefix}workload.batch_sizes",
+                     f"a batch size above max_num_seqs ({limit}) would not run as one batch")
         self.engine.validate(f"{prefix}engine.")
         self.data.validate(f"{prefix}data.")
         self.workload.validate(f"{prefix}workload.")

@@ -12,6 +12,12 @@ The scheduler settings mirror MiniServe's (block size, max_num_seqs, token budge
 prefill, KV memory fraction). Everything else is vLLM's default, including CUDA graphs; that
 is recorded in run.json, never silently changed.
 
+Batch sweep (``wave``): the wave's requests are added to ``llm.llm_engine`` and stepped to
+completion (what ``LLM.generate`` does internally). Peak KV bytes = the most blocks in use right
+after a scheduling decision (a probe wraps the scheduler's ``schedule``, the point where
+MiniServe reads it too) times the bytes per block of this model; GPU memory is not reported,
+because vLLM reserves it up front.
+
 Timing: per-request ``RequestOutput.metrics`` (arrival, first scheduled, first token, finished;
 seconds on ``time.time()``), converted to ms. Missing metrics are an error, not a fallback.
 """
@@ -23,10 +29,12 @@ import time
 from pathlib import Path
 from typing import Any
 
-from miniserve.bench.records import Timing
+from miniserve.bench.records import Timing, WaveResult
 from miniserve.bench.workloads import WorkItem
 from miniserve.config import EngineConfig
-from miniserve.models.loader import resolve_model_dir
+from miniserve.kv_cache.cache_engine import bytes_per_block
+from miniserve.models.args import ModelArgs
+from miniserve.models.loader import DTYPES, read_hf_config, resolve_model_dir
 
 logger = logging.getLogger(__name__)
 
@@ -88,6 +96,9 @@ class VLLMRunner:
         self.kwargs = llm_kwargs(config, self.model_dir)
         self.llm = vllm.LLM(**self.kwargs)
         self._count = 0
+        args = ModelArgs.from_hf_config(read_hf_config(self.model_dir))
+        self.kv_bytes_per_block = bytes_per_block(
+            args, self.llm.llm_engine.cache_config.block_size, DTYPES[config.dtype])
 
     def meta(self) -> dict[str, Any]:
         cache = self.llm.llm_engine.cache_config
@@ -120,6 +131,45 @@ class VLLMRunner:
 
     def batch(self, items: list[WorkItem]) -> list[Timing]:
         return self._generate(items)
+
+    def wave(self, items: list[WorkItem]) -> WaveResult:
+        """One batch-sweep wave (see the module docstring)."""
+        engine = self.llm.llm_engine
+        total = engine.cache_config.num_gpu_blocks
+        schedulers = list(engine.scheduler)
+        originals = [sch.schedule for sch in schedulers]
+        peak = 0
+
+        def probe(original):
+            def schedule(*args, **kwargs):
+                nonlocal peak
+                result = original(*args, **kwargs)
+                free = sum(sch.block_manager.get_num_free_gpu_blocks() for sch in schedulers)
+                peak = max(peak, total - free)
+                return result
+            return schedule
+
+        ids = []
+        for sch, original in zip(schedulers, originals, strict=True):
+            sch.schedule = probe(original)
+        try:
+            for w in items:
+                self._count += 1
+                rid = f"vllm-{self._count}"
+                ids.append(rid)
+                engine.add_request(rid, {"prompt_token_ids": list(w.prompt_ids)},
+                                   self._vllm.SamplingParams(**sampling_kwargs(w.n_out)))
+            finished = {}
+            while engine.has_unfinished_requests():
+                for out in engine.step():
+                    if out.finished:
+                        finished[out.request_id] = out
+        finally:
+            for sch, original in zip(schedulers, originals, strict=True):
+                sch.schedule = original
+        timings = [timing_from_output(finished[rid], rid, len(w.prompt_ids), w.n_out)
+                   for rid, w in zip(ids, items, strict=True)]
+        return WaveResult(timings, peak * self.kv_bytes_per_block, None)
 
 
 def _attention_backend_name(llm: Any) -> str:

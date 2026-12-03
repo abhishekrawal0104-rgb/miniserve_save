@@ -7,7 +7,7 @@ every system produces rows with identical fields and definitions.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -34,13 +34,22 @@ class Timing:
     sum_logprob: float | None = None
 
 
-def request_record(
-    req: Request, work: WorkItem, *, system: str, mode: str, repeat: int, t0: float
-) -> dict[str, Any]:
-    """One raw.jsonl row for a finished MiniServe request. Never text."""
+@dataclass(frozen=True)
+class WaveResult:
+    """One wave of the batch sweep: its requests' timings (in submission order) and the peak
+    KV-cache bytes in use during the wave. ``peak_gpu_bytes`` is the peak memory allocated by
+    torch, or None where it is meaningless (CPU, or vLLM, which reserves its memory up front)."""
+
+    timings: list[Timing]
+    peak_kv_bytes: int
+    peak_gpu_bytes: int | None = None
+
+
+def timing_from_request(req: Request) -> Timing:
+    """A finished MiniServe request's four instants and counts."""
     sched, first, finish = req.first_scheduled_ts, req.first_token_ts, req.finish_ts
     assert sched is not None and first is not None and finish is not None, "request unfinished"
-    timing = Timing(
+    return Timing(
         request_id=req.request_id,
         arrival=req.arrival_ts,
         first_scheduled=sched,
@@ -54,7 +63,14 @@ def request_record(
         spec_accepted=req.spec_accepted,
         sum_logprob=sum(req.output_logprobs) if req.output_logprobs else None,
     )
-    return timing_record(timing, work, system=system, mode=mode, repeat=repeat, t0=t0)
+
+
+def request_record(
+    req: Request, work: WorkItem, *, system: str, mode: str, repeat: int, t0: float
+) -> dict[str, Any]:
+    """One raw.jsonl row for a finished MiniServe request. Never text."""
+    return timing_record(timing_from_request(req), work, system=system, mode=mode,
+                         repeat=repeat, t0=t0)
 
 
 def timing_record(
@@ -93,8 +109,34 @@ def timing_record(
     }
 
 
+def wave_records(
+    result: WaveResult, wave: Sequence[WorkItem], *, system: str, repeat: int, batch_size: int,
+    wave_index: int, t0: float,
+) -> list[dict[str, Any]]:
+    """raw.jsonl rows for one batch-sweep wave: mode "batch", plus the batch size, the wave
+    index and the wave's peaks on every row. Work ids carry the batch size."""
+    if len(result.timings) != len(wave):
+        raise ValueError(f"wave of {len(wave)} requests returned {len(result.timings)} timings")
+    rows = []
+    for t, w in zip(result.timings, wave, strict=True):
+        row = timing_record(t, w, system=system, mode="batch", repeat=repeat, t0=t0)
+        row.update(
+            work_id=batch_work_id(system, batch_size, repeat, w),
+            batch_size=batch_size,
+            wave=wave_index,
+            wave_peak_kv_bytes=result.peak_kv_bytes,
+            wave_peak_gpu_bytes=result.peak_gpu_bytes,
+        )
+        rows.append(row)
+    return rows
+
+
 def work_id(system: str, mode: str, repeat: int, work: WorkItem) -> str:
     return f"{system}:{mode}:r{repeat}:{work.work_id}"
+
+
+def batch_work_id(system: str, batch_size: int, repeat: int, work: WorkItem) -> str:
+    return work_id(system, f"batch{batch_size}", repeat, work)
 
 
 class TaggedWriter:

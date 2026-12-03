@@ -88,6 +88,20 @@ class LLMEngine:
         self._on_cuda = str(config.device).startswith("cuda")
         self._num_requests = 0
         self._num_steps = 0
+        self.kv_bytes_per_block = bytes_per_block(model.args, config.block_size, dtype)
+        self._peak_used_blocks = 0
+
+    @property
+    def peak_kv_bytes(self) -> int:
+        """Most KV-cache bytes allocated to requests at once since the last reset: blocks in
+        use right after a scheduling decision (when they peak), times the bytes per block."""
+        return self._peak_used_blocks * self.kv_bytes_per_block
+
+    def reset_kv_peak(self) -> None:
+        self._peak_used_blocks = self._used_blocks()
+
+    def _used_blocks(self) -> int:
+        return self.num_blocks - self.block_manager.num_free_blocks()
 
     @property
     def attention_backend(self) -> str:
@@ -175,6 +189,7 @@ class LLMEngine:
         """Run one scheduling step; returns the requests that finished in it."""
         start = self.clock.now()
         out = self.scheduler.schedule()
+        self._peak_used_blocks = max(self._peak_used_blocks, self._used_blocks())
         if out.is_empty:
             if self.has_unfinished():
                 raise RuntimeError("scheduler made no progress although requests are pending")

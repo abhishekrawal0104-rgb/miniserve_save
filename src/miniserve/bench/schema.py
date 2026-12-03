@@ -48,6 +48,11 @@ RAW_FIELDS: dict[str, tuple[type | None, ...]] = {
     "spec_accepted": (int,),
     "finish_reason": (str, None),
     "sum_logprob": (*_NUM, None),
+    # batch-sweep rows only (mode "batch")
+    "batch_size": (int,),
+    "wave": (int,),
+    "wave_peak_kv_bytes": (int,),
+    "wave_peak_gpu_bytes": (int, None),
 }
 
 

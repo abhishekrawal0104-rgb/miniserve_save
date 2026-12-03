@@ -36,6 +36,15 @@ LATENCY_COLS = [
     ("n_out", "output tokens"),
 ]
 THROUGHPUT_COLS = [("answers_per_s", "answers/s"), ("eew_per_s", "EEW/s")]
+BATCH_COLS = [
+    ("ttft_ms", "TTFT ms", 1.0),
+    ("decode_tokens_per_s", "decode tokens/s per request", 1.0),
+    ("output_tokens_per_s", "output tokens/s", 1.0),
+    ("answers_per_s", "answers/s", 1.0),
+    ("eew_per_s", "EEW/s", 1.0),
+    ("peak_kv_bytes", "peak KV MiB", 2.0**-20),
+    ("peak_gpu_bytes", "peak GPU MiB", 2.0**-20),
+]
 FIGURES = [
     ("latency", "ttft_ms", "TTFT (ms)"),
     ("latency", "decode_ms_per_eew_out", "Decode time per English-equivalent word (ms)"),
@@ -60,6 +69,59 @@ def _table(block: dict[str, Any], cols: list[tuple[str, str]]) -> list[str]:
     for lang, metrics in sorted(block.items()):
         lines.append(f"| {lang} | " + " | ".join(_fmt(metrics.get(k)) for k, _ in cols) + " |")
     return lines
+
+
+def _scaled(cell: dict[str, float] | None, factor: float) -> dict[str, float] | None:
+    if not cell:
+        return None
+    return {k: (v * factor if k in ("median", "ci_lo", "ci_hi") else v) for k, v in cell.items()}
+
+
+def _batch_size(key: str) -> int:
+    return int(key[1:])  # "b16" -> 16
+
+
+def _batch_table(block: dict[str, Any]) -> list[str]:
+    """One row per (batch size, language) of the batch sweep; bytes shown in MiB."""
+    lines = ["| batch size | lang | " + " | ".join(label for _, label, _ in BATCH_COLS) + " |"]
+    lines.append("|---" * (len(BATCH_COLS) + 2) + "|")
+    for key in sorted(block, key=_batch_size):
+        for lang, metrics in sorted(block[key].items()):
+            cells = [_fmt(_scaled(metrics.get(k), f)) for k, _, f in BATCH_COLS]
+            lines.append(f"| {_batch_size(key)} | {lang} | " + " | ".join(cells) + " |")
+    return lines
+
+
+def _batch_chart(block: dict[str, Any], metric: str, title: str, path: Path,
+                 run_id: str) -> None:
+    """Metric against batch size (log2 axis): one line per language, median and 95% CI."""
+    sizes = sorted(block, key=_batch_size)
+    langs = sorted({lang for k in sizes for lang in block[k]})
+    fig, ax = plt.subplots(figsize=(5.2, 3.6), dpi=150)
+    for lang in langs:
+        xs = [_batch_size(k) for k in sizes if metric in block[k].get(lang, {})]
+        cells = [block[f"b{x}"][lang][metric] for x in xs]
+        med = [c["median"] for c in cells]
+        err = [[c["median"] - c["ci_lo"] for c in cells], [c["ci_hi"] - c["median"] for c in cells]]
+        ax.errorbar(xs, med, yerr=err, marker="o", markersize=4, linewidth=2, capsize=3,
+                    color=SERIES if len(langs) == 1 else None, label=lang)
+    ax.set_xscale("log", base=2)
+    ax.set_xticks(sorted({_batch_size(k) for k in sizes}),
+                  [str(_batch_size(k)) for k in sorted(sizes, key=_batch_size)])
+    ax.set_xlabel("batch size (requests per wave)", color=INK_2, fontsize=8)
+    ax.set_title(title, color=INK, fontsize=10, loc="left")
+    ax.grid(axis="y", color=GRID, linewidth=0.8)
+    ax.set_axisbelow(True)
+    for side in ("top", "right", "left"):
+        ax.spines[side].set_visible(False)
+    ax.spines["bottom"].set_color(AXIS)
+    ax.tick_params(colors=INK_2, labelsize=8, length=0)
+    if len(langs) > 1:
+        ax.legend(frameon=False, fontsize=8)
+    fig.text(0.99, 0.01, f"run {run_id} · median, 95% CI", ha="right", fontsize=6, color=INK_2)
+    fig.tight_layout()
+    fig.savefig(path)
+    plt.close(fig)
 
 
 def _ratio_table(block: dict[str, Any]) -> list[str]:
@@ -203,6 +265,11 @@ def write_report(run_dir: str | Path) -> Path:
     for system, modes in summary.items():
         for mode, block in modes.items():
             lines += ["", f"## {system} · {mode}", ""]
+            if mode == "batch":
+                lines += _batch_table(block)
+                _batch_chart(block, "output_tokens_per_s", "Output tokens/s by batch size",
+                             figures / f"{system}_batch_output_tokens_per_s.png", run_id)
+                continue
             cols = THROUGHPUT_COLS if mode == "throughput" else LATENCY_COLS
             lines += _table(block, cols)
             if mode != "throughput":

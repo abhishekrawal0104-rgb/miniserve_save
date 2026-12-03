@@ -5,6 +5,10 @@ Layout: ``summary[system][mode][lang][metric] = {median, ci_lo, ci_hi, n}``.
   ``ratio_to_eng_Latn`` holds paired ratios to English on the same documents (each document's
   value is first reduced to its median over repeats).
 - throughput: one value per repeat (answers/s, EEW/s); CI resamples repeats.
+- batch (the batch-size sweep): ``summary[system]["batch"]["b<B>"][lang]`` holds the
+  per-request latency metrics plus, one value per repeat: output tokens/s, answers/s and EEW/s
+  (totals over the summed wave times, each wave timed from its submission to its last finish),
+  peak KV bytes in use (max over waves) and, where recorded, peak GPU bytes allocated.
 """
 
 from __future__ import annotations
@@ -29,6 +33,7 @@ _LATENCY_METRICS: dict[str, Callable[[Record], float | None]] = {
     "decode_ms_per_eew_out": lambda r: r["decode_ms"] / r["eew_out"],
     "total_ms_per_eew_out": lambda r: r["total_ms"] / r["eew_out"],
     "tpot_ms": lambda r: m.tpot_ms(r["first_token_ms"], r["finish_ms"], r["n_out"]),
+    "decode_tokens_per_s": lambda r: m.decode_tokens_per_s(r["decode_ms"], r["n_out"]),
     "n_prompt": lambda r: float(r["n_prompt"]),
     "n_out": lambda r: float(r["n_out"]),
 }
@@ -82,9 +87,39 @@ def _throughput_lang(records: Sequence[Record]) -> dict[str, Any]:
     }
 
 
+def _batch_lang(records: Sequence[Record]) -> dict[str, Any]:
+    out = _latency_lang(records)
+    series: dict[str, list[float]] = defaultdict(list)
+    for rs in _by(records, "repeat").values():
+        waves = _by(rs, "wave").values()
+        wall = sum(max(r["finish_ms"] for r in w) - min(r["arrival_ms"] for r in w)
+                   for w in waves)
+        series["output_tokens_per_s"].append(sum(r["n_out"] for r in rs) / wall * 1000.0)
+        t = m.saturation_throughput(len(rs), sum(r["eew_out"] for r in rs), wall)
+        series["answers_per_s"].append(t["answers_per_s"])
+        series["eew_per_s"].append(t["eew_per_s"])
+        series["peak_kv_bytes"].append(max(r["wave_peak_kv_bytes"] for r in rs))
+        gpu = [r["wave_peak_gpu_bytes"] for r in rs]
+        if all(g is not None for g in gpu):
+            series["peak_gpu_bytes"].append(max(gpu))
+    for name, values in series.items():
+        out[name] = _ci_dict(m.bootstrap_ci(values), len(values))
+    return out
+
+
+def _batch_mode(records: Sequence[Record]) -> dict[str, Any]:
+    return {
+        f"b{size}": {lang: _batch_lang(g) for (lang,), g in _by(rs, "lang").items()}
+        for (size,), rs in sorted(_by(records, "batch_size").items())
+    }
+
+
 def summarize(records: Sequence[Record]) -> dict[str, Any]:
     summary: dict[str, Any] = {}
     for (system, mode), rs in _by(records, "system", "mode").items():
+        if mode == "batch":
+            summary.setdefault(system, {})[mode] = _batch_mode(rs)
+            continue
         by_lang = {lang: g for (lang,), g in _by(rs, "lang").items()}
         block: dict[str, Any] = {}
         for lang, g in by_lang.items():

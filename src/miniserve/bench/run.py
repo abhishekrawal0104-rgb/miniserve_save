@@ -96,11 +96,12 @@ def run_experiment(cfg: ExperimentConfig, args: argparse.Namespace) -> Path:
         work = [item for lang in cfg.data.langs for item in requests[lang]]
         run_timed_offline(work, run=run, modes=offline_modes, repeats=w.repeats,
                           warmup=w.warmup, system=cfg.system, now=engine.now, one=engine.one,
-                          batch=getattr(engine, "batch", None))
+                          batch=getattr(engine, "batch", None), wave=getattr(engine, "wave", None),
+                          batch_sizes=w.batch_sizes)
     elif offline_modes:
         work = [item for lang in cfg.data.langs for item in requests[lang]]
         run_offline(engine, work, run=run, modes=offline_modes, repeats=w.repeats,
-                    warmup=w.warmup, system=cfg.system)
+                    warmup=w.warmup, system=cfg.system, batch_sizes=w.batch_sizes)
     if "online" in w.modes:
         mix = w.online.mix or {lang: 1.0 for lang in cfg.data.langs}
         warm_up(engine, [r for rs in requests.values() for r in rs][: w.warmup])
