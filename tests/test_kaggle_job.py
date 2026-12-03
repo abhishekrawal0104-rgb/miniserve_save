@@ -278,3 +278,15 @@ def test_accepted_push_passes() -> None:
     kj.check_push_output(
         "Kernel version 1 successfully pushed.  Please check progress at https://www.kaggle.com/x"
     )
+
+
+def test_shell_scripts_reach_linux_with_lf_line_endings() -> None:
+    """The 2026-12-03 m1-sweep job failed with `set: pipefail\r`: a BOM in .gitattributes hid
+    the `*.sh eol=lf` rule, so `git archive` exported CRLF scripts."""
+    raw = (REPO_ROOT / ".gitattributes").read_bytes()
+    assert not raw.startswith(b"\xef\xbb\xbf"), ".gitattributes must not start with a BOM"
+    for script in sorted((REPO_ROOT / "scripts").glob("*.sh")):
+        rel = script.relative_to(REPO_ROOT).as_posix()
+        out = subprocess.run(["git", "check-attr", "eol", "--", rel], cwd=REPO_ROOT,
+                             capture_output=True, text=True, check=True).stdout
+        assert out.strip().endswith("eol: lf"), out
