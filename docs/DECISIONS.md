@@ -414,6 +414,14 @@ alternatives considered, reason. Newest at the bottom.
   vLLM blocks read after `step()`: misses blocks freed inside the step (undercounts).
 - **Order:** these runs start only after the float32 equivalence result (correctness first).
 
+### 2026-12-04 · Tooling · vLLM environment on Python 3.12 via uv
+- **Finding:** Kaggle's image now has Python 3.13 (job logs); vllm 0.6.6.post1 has wheels for
+  Python 3.9-3.12 only, so `pip install` in a 3.13 venv would fail.
+- **Decision:** `scripts/vllm_job.sh` creates the venv with `uv venv --python 3.12` (uv fetches
+  that Python if missing) and installs with `uv pip`. The pinned vLLM version is unchanged.
+- **Alternatives:** a newer vLLM with 3.13 wheels (V1 engine, weaker T4 support; changes the
+  approved pin); building 0.6.6 from source (slow, fragile).
+
 ## Ideas
 
 (Ideas that belong to later phases go here instead of being built now.)
