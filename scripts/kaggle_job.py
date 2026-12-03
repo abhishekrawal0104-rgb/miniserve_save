@@ -205,8 +205,11 @@ def find_code():
                 tar.extractall(CODE_DIR)
         return CODE_DIR
     commits = sorted(INPUT_ROOT.rglob(COMMIT_FILE))  # Kaggle may have unpacked the archive
-    if commits:
-        return commits[0].parent
+    if commits:  # ... under the read-only /kaggle/input: copy it so the job can write results/
+        if CODE_DIR.exists():
+            shutil.rmtree(CODE_DIR)
+        shutil.copytree(commits[0].parent, CODE_DIR)
+        return CODE_DIR
     raise SystemExit(f"code archive {CODE_ARCHIVE} not found under {INPUT_ROOT}")
 
 

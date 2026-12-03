@@ -39,6 +39,7 @@ logger = logging.getLogger(__name__)
 RUN_ID_FORMAT = "%Y%m%dT%H%M%SZ"
 _EXPERIMENT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
 _DEFAULT_REPO_DIR = Path(__file__).resolve().parents[3]  # src/miniserve/utils -> repo root
+COMMIT_FILE = "MINISERVE_COMMIT"  # written by scripts/kaggle_job.py next to the uploaded code
 
 REQUIRED_RUN_KEYS: frozenset[str] = frozenset(
     {
@@ -83,14 +84,24 @@ def git_info(repo_dir: Path) -> dict[str, Any]:
 
     ``git_dirty`` counts modified *tracked* files only: untracked files (such as new results
     folders) do not change the code that ran.
+
+    Without a .git folder (code uploaded to Kaggle by scripts/kaggle_job.py as ``git archive``),
+    the commit comes from the archive's ``MINISERVE_COMMIT`` file; that upload refuses
+    uncommitted changes, so the code is clean. ``git_commit_source`` says which was used.
     """
     try:
         commit = _git(repo_dir, "rev-parse", "HEAD")
         status = _git(repo_dir, "status", "--porcelain", "--untracked-files=no")
     except (OSError, subprocess.CalledProcessError) as exc:
-        detail = getattr(exc, "stderr", "") or str(exc)
-        return {"git_commit": None, "git_dirty": None, "git_error": str(detail).strip()}
-    return {"git_commit": commit, "git_dirty": bool(status), "git_error": None}
+        detail = str(getattr(exc, "stderr", "") or exc).strip()
+        commit_file = repo_dir / COMMIT_FILE
+        if commit_file.is_file():
+            return {"git_commit": commit_file.read_text(encoding="utf-8").strip(),
+                    "git_dirty": False, "git_error": detail, "git_commit_source": COMMIT_FILE}
+        return {"git_commit": None, "git_dirty": None, "git_error": detail,
+                "git_commit_source": None}
+    return {"git_commit": commit, "git_dirty": bool(status), "git_error": None,
+            "git_commit_source": "git"}
 
 
 def _git(repo_dir: Path, *args: str) -> str:

@@ -191,6 +191,41 @@ def test_runner_runs_command_and_saves_log_info_and_results(tmp_path: Path) -> N
     assert (work / "results" / "exp" / "20270101T000000Z" / "summary.json").is_file()
 
 
+def test_runner_copies_code_kaggle_unpacked_out_of_read_only_input(tmp_path: Path) -> None:
+    """Kaggle sometimes unpacks the uploaded archive itself, under the read-only /kaggle/input
+    (seen on the 2026-12-03 gpu-all job). The command must still run in a writable copy so it
+    can write results/."""
+    input_root, work, code = tmp_path / "input", tmp_path / "working", tmp_path / "code"
+    unpacked = input_root / "datasets" / "user" / "miniserve-code"
+    unpacked.mkdir(parents=True)
+    (unpacked / kj.COMMIT_FILE).write_text("def456", encoding="utf-8")
+    (unpacked / "pyproject.toml").write_text("[project]\nname='x'\n", encoding="utf-8")
+    (unpacked / "where.py").write_text(
+        "import os, pathlib\n"
+        "pathlib.Path('results/exp/r1').mkdir(parents=True)\n"
+        "pathlib.Path('results/exp/r1/cwd.txt').write_text(os.getcwd())\n",
+        encoding="utf-8",
+    )
+    work.mkdir()
+    runner = tmp_path / "runner.py"
+    runner.write_text(
+        kj.render_runner(command=f'"{sys.executable}" where.py', expect_gpu="T4"),
+        encoding="utf-8",
+    )
+    env = {**os.environ, "KJOB_INPUT_ROOT": str(input_root), "KJOB_WORK": str(work),
+           "KJOB_CODE_DIR": str(code), "KJOB_FAKE_GPU_NAME": "Tesla T4", "KJOB_SKIP_INSTALL": "1"}
+    proc = subprocess.run([sys.executable, str(runner)], env=env, capture_output=True, text=True,
+                          timeout=120)
+    assert proc.returncode == 0, proc.stderr
+
+    info = json.loads((work / "job_info.json").read_text(encoding="utf-8"))
+    assert info["status"] == "finished"
+    assert info["commit"] == "def456"
+    ran_in = (work / "results" / "exp" / "r1" / "cwd.txt").read_text(encoding="utf-8")
+    assert Path(ran_in).resolve() == code.resolve()
+    assert not (unpacked / "results").exists()
+
+
 def test_runner_records_command_failure(tmp_path: Path) -> None:
     proc, work = _run_runner(tmp_path, f'"{sys.executable}" -c "import sys; sys.exit(5)"', "T4")
     assert proc.returncode == 0  # Kaggle keeps outputs; the failure is in job_info.json

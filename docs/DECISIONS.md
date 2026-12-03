@@ -369,6 +369,30 @@ alternatives considered, reason. Newest at the bottom.
 - **Alternatives:** raw text (measures storage accidents); NFKC (also folds compatibility
   characters, which changes content, not just encoding).
 
+### 2026-12-03 · P4b · float32 diagnostic for the engine-vs-HF test; acceptance bar unchanged
+- **Context:** first T4 run (Kaggle job gpu-all, commit 9018d43, 2026-12-03): float16 first
+  token 32/32, identical sequences 28/32 = 87.5% < 95%. Three of the four divergences had an
+  HF logit gap of 0.0000 and one 0.0156 (log in the git-ignored kaggle_runs/gpu-all/).
+- **Decision:** keep the float16 test and its bar as PROMPTS.md sets them. Add the same 32
+  prompts in float32 with the same bar, and record our logits beside HF's (a test-only tap on
+  the sampler). Both runs write `results/gpu_equivalence/<run_id>/divergences.json`: first
+  divergent position, both systems' gaps there, max |logit difference| before it.
+- **Alternatives:** count divergences with a gap <= one float16 step as matches (changes the
+  acceptance definition: the human's call); look only at HF's gap (says nothing about how
+  far our logits are from HF's).
+- **Reason:** requested by the human on 2026-12-03. Float32 removes float16 near-ties, so
+  divergences that remain there would point to a real bug.
+
+### 2026-12-03 · Tooling · Kaggle runs record their commit and run from a writable copy
+- **Finding:** in the gpu-all job Kaggle had unpacked the code archive itself, so the command
+  ran inside read-only /kaggle/input (pytest could not write its cache; results/ would fail).
+  Also, run.json had no commit there because `git archive` has no .git folder.
+- **Decision:** the runner copies an unpacked archive to /tmp/miniserve before running.
+  `git_info` falls back to the archive's MINISERVE_COMMIT file (clean by construction: the
+  upload refuses uncommitted changes) and records `git_commit_source` ("git" or that file).
+- **Alternatives:** write results to /kaggle/working directly (every runner would need a path
+  flag); leave the commit null (results without provenance).
+
 ## Ideas
 
 (Ideas that belong to later phases go here instead of being built now.)
