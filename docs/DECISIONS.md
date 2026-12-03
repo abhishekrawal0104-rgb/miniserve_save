@@ -421,6 +421,12 @@ alternatives considered, reason. Newest at the bottom.
   that Python if missing) and installs with `uv pip`. The pinned vLLM version is unchanged.
 - **Alternatives:** a newer vLLM with 3.13 wheels (V1 engine, weaker T4 support; changes the
   approved pin); building 0.6.6 from source (slow, fragile).
+- **Addendum (same day):** the first run then failed inside vLLM's tokenizer wrapper because
+  the unbounded `transformers>=4.45.2` resolved to 5.x, which removed
+  `all_special_tokens_extended`. `requirements-vllm.txt` now pins `transformers==4.47.1`
+  (December 2024, contemporary with vLLM 0.6.6). Resolved offline with `uv pip compile` for
+  Linux / Python 3.12: torch 2.5.1, xformers 0.0.28.post3, numpy 1.26.4. MiniServe's own
+  environment is unaffected.
 
 ## Ideas
 

@@ -232,3 +232,6 @@ def test_requirements_vllm_pins_an_exact_version() -> None:
     lines = (REPO_ROOT / "requirements-vllm.txt").read_text(encoding="utf-8").splitlines()
     pins = [ln for ln in lines if ln.startswith("vllm")]
     assert len(pins) == 1 and "==" in pins[0]
+    # transformers 5 breaks vLLM 0.6.6's tokenizer wrapper, so it is pinned below 5 there too
+    (tf,) = [ln for ln in lines if ln.startswith("transformers")]
+    assert tf.startswith("transformers==4.")

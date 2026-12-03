@@ -3,4 +3,8 @@
 # float16; Qwen2 supported. Build with scripts/vllm_job.sh, which also installs MiniServe
 # with --no-deps on top.
 vllm==0.6.6.post1
+# vLLM 0.6.6 asks for transformers>=4.45.2 with no upper bound, but transformers 5 removed
+# tokenizer attributes it uses (all_special_tokens_extended; m1-vllm job, 2026-12-03).
+# 4.47.1 is the release current when vLLM 0.6.6 shipped (December 2024).
+transformers==4.47.1
 pyyaml
