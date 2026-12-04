@@ -74,6 +74,87 @@ alternatives considered, reason. Newest at the bottom.
   3.10, below `requires-python >= 3.11`). CI uses 3.11, the minimum supported version.
 - **Reason:** test the lower bound in CI and a current version locally.
 
+### 2026-12-01 · P1 · `safetensors` and `huggingface_hub` are core dependencies
+- **Decision:** moved from the `bench` extra to core dependencies. `transformers` stays in
+  `bench` and is imported only by tests and benchmarks.
+- **Alternatives:** keep them optional and import lazily.
+- **Reason:** the engine cannot load weights without them. Neither pins `torch`. Approved by the
+  human on 2026-12-01.
+
+### 2026-12-01 · P1 · Parse `config.json` directly, both RoPE layouts
+- **Decision:** `ModelArgs.from_hf_config` reads the raw dict. It accepts the old layout
+  (top-level `rope_theta` + `rope_scaling`, used by the Hub checkpoints) and the new one
+  (`rope_parameters`, written by `transformers` v5). It rejects with `UnsupportedModelError`:
+  sliding-window attention, RoPE types other than `default`/`llama3`, `partial_rotary_factor
+  != 1`, activations other than `silu`, and unknown architectures.
+- **Alternatives:** build a `transformers` config object and read its attributes.
+- **Reason:** keeps `transformers` out of the serving path, and makes every unsupported feature
+  an explicit error instead of a silently different model.
+
+### 2026-12-01 · P1 · Module names mirror Hugging Face; q/k/v and gate/up stay unfused
+- **Decision:** `model.layers.{i}.self_attn.q_proj` etc. match checkpoint names, and the loader
+  checks them against an explicit list (`expected_weight_shapes`).
+- **Alternatives:** fused `qkv_proj` and `gate_up_proj` (as vLLM does), with a renaming map.
+- **Reason:** readability and a trivially checkable mapping first. Fusion is a speed change for
+  later (see Ideas).
+
+### 2026-12-01 · P1 · RoPE frequencies are not a module buffer
+- **Decision:** `inv_freq` is computed in float32 on CPU and kept as a plain attribute; cos/sin
+  are computed in float32 and cast to the activation dtype, as transformers does.
+- **Alternatives:** a non-persistent buffer.
+- **Reason:** `model.to(float16)` casts buffers, which would round the frequencies. Building
+  the model under the `meta` device must also still produce real frequencies.
+
+### 2026-12-01 · P1 · Loader builds on `meta`, then loads strictly
+- **Decision:** construct under `torch.device("meta")`, `to_empty` on the target device, cast,
+  re-tie embeddings, then `load_state_dict(strict=True)`. Missing, unexpected and wrong-shape
+  tensors are collected and raised together. Old `rotary_emb.inv_freq` tensors are ignored (logged).
+  For tied configs an extra `lm_head.weight` is accepted only if it equals the embedding.
+- **Alternatives:** random-init on the device and copy; `strict=False`.
+- **Reason:** no wasted random init for 3B models, and no silently missing weights.
+
+### 2026-12-01 · P1 · Dense backend repeats KV heads with `repeat_interleave`
+- **Decision:** grouped-query attention expands each KV head to `num_heads / num_kv_heads`
+  consecutive query heads, like transformers' `repeat_kv`.
+- **Alternatives:** SDPA's `enable_gqa=True`.
+- **Reason:** explicit and identical to the reference. A deliberate swap to `.repeat` (wrong
+  head pairing) made 11 tests fail, so the tests do pin this down.
+
+### 2026-12-01 · P1 · GPU float16 tolerance
+- **Decision:** the @gpu test on Qwen2.5-0.5B-Instruct requires an identical last-token argmax,
+  finite logits, and max |Δ logit| ≤ 0.1 against transformers (both float16, SDPA).
+- **Alternatives:** relative tolerance; atol 1e-2.
+- **Reason:** logits are of order ±20, and float16 accumulation differences of about 1e-2 are
+  normal. Approved by the human on 2026-12-01. The float32 CPU tolerance stays at 1e-4.
+
+### 2026-12-01 · P1 · Pinned revision for Qwen2.5-0.5B-Instruct
+- **Decision:** `configs/models/qwen2.5-0.5b-instruct.yaml` pins commit
+  `7ae557604adf67be50417f59c2c2f167def9a775` (Hub API, looked up 2026-12-01). Hub ids without a
+  revision are rejected by `resolve_model_dir`.
+
+### 2026-12-01 · Tooling · `scripts/kaggle_job.py` runs GPU jobs from the laptop
+- **Decision:** a small CLI (approved by the human as "option A", outside the phase plan) that
+  uploads `git archive HEAD` plus the commit hash as the private dataset `<user>/miniserve-code`,
+  pushes a generated runner as a private Kaggle script kernel (GPU, internet, machine shape
+  `NvidiaTeslaT4`), polls the status and downloads the outputs to the git-ignored `kaggle_runs/`.
+- **Safety rules:** uncommitted changes to tracked files are refused, so each result maps to one
+  commit. Only committed files are uploaded, so git-ignored `data/` never leaves the laptop. The
+  runner checks the GPU name and records `gpu_mismatch` instead of running on another GPU
+  (golden rule 4). It always exits 0 so Kaggle keeps the outputs; the real outcome and the
+  command's exit code are in `job_info.json`, and `run`/`fetch` return non-zero unless the
+  status is `finished`.
+- **Alternatives:** clone a private GitHub repo inside the job (needs a GitHub token on Kaggle);
+  run notebooks by hand (slow, error-prone).
+- **Reason:** every GPU step until M5 needs this. Kaggle's own help (kaggle 2.2.5) says P100 is
+  retired and the default GPU is the T4; the T4 is still requested explicitly and checked.
+- **Known limits:** jobs wait in Kaggle's normal GPU queue and use the weekly quota. Gated models
+  will need `HF_TOKEN` inside the job, which is not wired up yet (decide before P6). The
+  `kaggle` extra lists `six` because kaggle 2.2.5 imports it without declaring it.
+
 ## Ideas
 
 (Ideas that belong to later phases go here instead of being built now.)
+
+- Fused `qkv_proj` and `gate_up_proj` weights (fewer, larger matmuls) once correctness is
+  locked in; measure the effect on 0.5B–1.5B decode before keeping it.
+- Cache cos/sin tables for all positions up to `max_model_len` instead of computing per step.
