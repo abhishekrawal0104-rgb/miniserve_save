@@ -137,3 +137,25 @@ def test_load_rejects_non_mapping_yaml(tmp_path: Path) -> None:
     path.write_text("- just\n- a list\n", encoding="utf-8")
     with pytest.raises(ConfigError, match="mapping"):
         load_yaml(path, EngineConfig)
+
+
+def test_list_and_dict_fields() -> None:
+    from dataclasses import dataclass, field
+
+    @dataclass
+    class Holder:
+        langs: list[str] = field(default_factory=list)
+        mix: dict[str, float] = field(default_factory=dict)
+
+        def validate(self, prefix: str = "") -> None:
+            pass
+
+    h = from_dict(Holder, {"langs": ["eng_Latn", "hin_Deva"], "mix": {"eng_Latn": 1}})
+    assert h.langs == ["eng_Latn", "hin_Deva"]
+    assert h.mix == {"eng_Latn": 1.0} and isinstance(h.mix["eng_Latn"], float)
+    with pytest.raises(ConfigError, match=r"langs\[1\]"):
+        from_dict(Holder, {"langs": ["a", 3]})
+    with pytest.raises(ConfigError, match=r"mix\.x"):
+        from_dict(Holder, {"mix": {"x": "high"}})
+    with pytest.raises(ConfigError, match="langs"):
+        from_dict(Holder, {"langs": "eng_Latn"})

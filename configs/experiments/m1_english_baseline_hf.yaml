@@ -1,0 +1,31 @@
+# M1 English baseline, HF transformers generate (ROADMAP 1D). Same model, data and documents as
+# m1_english_baseline.yaml. Latency mode only: generate has no continuous batching.
+# Forced decoding emulated by min_new_tokens = max_new_tokens = n_out (bench/hf_baseline.py).
+name: m1_english_baseline
+engine:
+  model: Qwen/Qwen2.5-0.5B-Instruct
+  revision: 7ae557604adf67be50417f59c2c2f167def9a775  # = configs/models/qwen2.5-0.5b-instruct.yaml
+  dtype: float16
+  device: cuda
+  block_size: 16
+  kv_fraction: 0.9
+  attention_backend: reference
+  seed: 0
+  scheduler:
+    max_num_seqs: 64
+    max_num_batched_tokens: 512
+    chunked_prefill: true
+    policy: fcfs
+data:
+  source: indicgenbench_flores_in
+  split: test
+  langs: [eng_Latn]
+  n_docs: 200
+  p: 3
+  q: 2
+system: hf
+workload:
+  modes: [latency]
+  repeats: 3
+  warmup: 5
+  seed: 0

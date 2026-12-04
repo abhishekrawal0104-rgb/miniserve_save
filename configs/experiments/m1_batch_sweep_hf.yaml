@@ -1,0 +1,31 @@
+# M1 batch-size sweep, HF transformers generate. Same model, data and waves as m1_batch_sweep.yaml.
+# Each wave is one left-padded generate call that runs until its longest output is done.
+name: m1_batch_sweep
+engine:
+  model: Qwen/Qwen2.5-0.5B-Instruct
+  revision: 7ae557604adf67be50417f59c2c2f167def9a775  # = configs/models/qwen2.5-0.5b-instruct.yaml
+  dtype: float16
+  device: cuda
+  block_size: 16
+  kv_fraction: 0.9
+  attention_backend: reference
+  seed: 0
+  scheduler:
+    max_num_seqs: 64
+    max_num_batched_tokens: 512
+    chunked_prefill: true
+    policy: fcfs
+data:
+  source: indicgenbench_flores_in
+  split: test
+  langs: [eng_Latn]
+  n_docs: 192
+  p: 3
+  q: 2
+system: hf
+workload:
+  modes: [batch]
+  batch_sizes: [1, 4, 16, 64]
+  repeats: 3
+  warmup: 5
+  seed: 0
