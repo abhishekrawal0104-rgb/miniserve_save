@@ -238,8 +238,69 @@ def kernel_probe() -> list[dict[str, Any]]:
     return out
 
 
+QWEN_LINEARS = {  # (in, out) of Qwen2.5-0.5B's linear layers
+    "q_proj": (896, 896), "k_proj": (896, 128), "gate_proj": (896, 4864),
+    "down_proj": (4864, 896), "lm_head": (896, 151936),
+}
+
+
+@contextmanager
+def reduced_precision_reduction(allowed: bool):
+    flag = torch.backends.cuda.matmul
+    old = flag.allow_fp16_reduced_precision_reduction
+    flag.allow_fp16_reduced_precision_reduction = allowed
+    try:
+        yield
+    finally:
+        flag.allow_fp16_reduced_precision_reduction = old
+
+
+def gemm_batch_probe() -> list[dict[str, Any]]:
+    """Does row 0 of a float16 linear layer depend on how many rows share the matmul?
+    For each layer shape and batch size M: row 0 of linear(X[:M]) vs linear(X[:1])."""
+    g = torch.Generator(device="cuda").manual_seed(0)
+    out = []
+    for allowed in (True, False):
+        with reduced_precision_reduction(allowed):
+            for name, (n_in, n_out) in QWEN_LINEARS.items():
+                w = torch.randn(n_out, n_in, device="cuda", dtype=torch.float16, generator=g)
+                w *= n_in**-0.5
+                x = torch.randn(64, n_in, device="cuda", dtype=torch.float16, generator=g)
+                alone = F.linear(x[:1], w)
+                for m in (2, 4, 16, 32, 64):
+                    diff = (F.linear(x[:m], w)[:1] - alone).abs()
+                    out.append({"reduced_precision_reduction": allowed, "layer": name, "M": m,
+                                "row0_bitwise_equal": bool((diff == 0).all()),
+                                "row0_max_abs_diff": diff.max().item()})
+    return out
+
+
+def gemm_experiment(prompts, run, report, save) -> None:
+    """Experiment 2: the batch-dependence probe and the gate with reduced-precision
+    reductions disabled (an explicit, global PyTorch flag)."""
+    report["gemm_batch_probe"] = gemm_batch_probe()
+    save()
+    systems = {}
+    systems["hf_sdpa"] = hf_generate(prompts, torch.float16)
+    with reduced_precision_reduction(False):
+        systems["hf_sdpa_rpr_off"] = hf_generate(prompts, torch.float16)
+        for backend in ("reference", "paged_batched"):
+            ids, lg, _ = miniserve_generate(prompts, backend)
+            systems[f"miniserve_{backend}_rpr_off"] = (ids, lg)
+    report["vs_hf_sdpa"] = {n: compare(*systems[n], *systems["hf_sdpa"])
+                            for n in systems if n != "hf_sdpa"}
+    report["vs_hf_sdpa_rpr_off"] = {n: compare(*systems[n], *systems["hf_sdpa_rpr_off"])
+                                    for n in systems if n.startswith("miniserve")}
+    save()
+
+
 def main() -> Path:
+    import argparse
+
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--experiment", choices=["base", "gemm"], default="base")
+    args = parser.parse_args()
     if not torch.cuda.is_available():
         raise SystemExit("error: CUDA is not available")
     from transformers import AutoTokenizer
@@ -247,7 +308,8 @@ def main() -> Path:
     tok = AutoTokenizer.from_pretrained(_model_dir())
     prompts = [tok(p)["input_ids"] for p in PROMPTS]
     run = create_run("fp16_diagnosis", {"n_prompts": len(prompts), "new_tokens": NEW_TOKENS,
-                                        "dtype": "float16", "reference": "HF sdpa, one prompt"},
+                                        "dtype": "float16", "reference": "HF sdpa, one prompt",
+                                        "experiment": args.experiment},
                      seed=0, dtype="float16", attention_backend="various",
                      results_root=REPO / "results")
     report: dict[str, Any] = {"gpu": torch.cuda.get_device_name(0),
@@ -257,6 +319,11 @@ def main() -> Path:
         (run.path / "diagnosis.json").write_text(json.dumps(report, indent=2) + "\n",
                                                  encoding="utf-8")
 
+    if args.experiment == "gemm":
+        gemm_experiment(prompts, run, report, save)
+        run.finish()
+        logger.info("diagnosis written to %s", run.path)
+        return run.path
     report["sdpa_kernels"] = kernel_probe()
     save()
 

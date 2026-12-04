@@ -20,6 +20,7 @@ Nothing is interpreted here; names are what the profiler reports.
 from __future__ import annotations
 
 import argparse
+import gc
 import json
 import logging
 import statistics
@@ -209,6 +210,18 @@ def profile_one(engine: LLMEngine, *, batch: int, steps: int, warmup: int, promp
     return row, events.table(sort_by=sort_by, row_limit=40)
 
 
+def _attn_variant(name: str):
+    """The shipped attention ("math": no patch) or a diagnostic SDPA patch."""
+    from contextlib import nullcontext
+
+    if name == "math":
+        return nullcontext()
+    sys.path.insert(0, str(REPO / "scripts"))
+    from diagnose_fp16 import patched_sdpa
+
+    return patched_sdpa(name)
+
+
 def engine_config(backend: str, device: str) -> EngineConfig:
     spec = yaml.safe_load(MODEL_SPEC.read_text(encoding="utf-8"))
     return EngineConfig(model=spec["hf_id"], revision=spec["revision"], dtype="float16",
@@ -227,6 +240,10 @@ def main(argv: list[str] | None = None) -> Path:
     parser.add_argument("--prompt-len", type=int, default=128)
     parser.add_argument("--samplers", default="current",
                         help="comma-separated: current, legacy (the pre-Part-B sampler)")
+    parser.add_argument("--attn", default="math",
+                        help="comma-separated SDPA variants for paged_batched: math (as "
+                             "shipped), efficient (K/V expanded, memory-efficient kernel forced; "
+                             "diagnostic patch from diagnose_fp16.py)")
     parser.add_argument("--repeats", type=int, default=1,
                         help="interleaved repeats; backend order alternates every repeat")
     parser.add_argument("--results-root", default="results")
@@ -237,6 +254,7 @@ def main(argv: list[str] | None = None) -> Path:
     backends = args.backends.split(",")
     sizes = [int(b) for b in args.batch_sizes.split(",")]
     config = {"backends": backends, "samplers": args.samplers.split(","),
+              "attn": args.attn.split(","),
               "repeats": args.repeats, "batch_sizes": sizes, "steps": args.steps,
               "warmup": args.warmup, "prompt_len": args.prompt_len,
               "engine": asdict(engine_config("reference", "cuda")),
@@ -248,31 +266,36 @@ def main(argv: list[str] | None = None) -> Path:
     done = completed_keys(out, "key") if out.exists() else set()
     plan = []  # interleaved: every repeat visits each size, backends in alternating order
     samplers = args.samplers.split(",")
-    variants = [(bk, sm) for bk in backends for sm in samplers]
+    attns = args.attn.split(",")
+    variants = [(bk, sm, at) for bk in backends for sm in samplers for at in attns
+                if at == "math" or bk == "paged_batched"]
     for rep in range(args.repeats):
         for b in sizes:
-            for backend, sampler in (variants if rep % 2 == 0 else variants[::-1]):
-                plan.append((rep, b, backend, sampler))
-    for rep, b, backend, sampler in plan:
-        key = f"{backend}:{sampler}:b{b}:r{rep}"
+            for backend, sampler, attn in (variants if rep % 2 == 0 else variants[::-1]):
+                plan.append((rep, b, backend, sampler, attn))
+    for rep, b, backend, sampler, attn in plan:
+        key = f"{backend}:{sampler}:{attn}:b{b}:r{rep}"
         if key in done:
             continue
         engine = LLMEngine.from_config(engine_config(backend, "cuda"))  # fresh: same state
         if sampler == "legacy":
             engine.sampler = LegacySampler(engine.sampler)
         before = gpu_state()
-        row, table = profile_one(engine, batch=b, steps=args.steps, warmup=args.warmup,
-                                 prompt_len=args.prompt_len)
-        row.update(repeat=rep, sampler=sampler, gpu_before=before, gpu_after=gpu_state())
+        with _attn_variant(attn):
+            row, table = profile_one(engine, batch=b, steps=args.steps, warmup=args.warmup,
+                                     prompt_len=args.prompt_len)
+        row.update(repeat=rep, sampler=sampler, attn=attn, gpu_before=before,
+                   gpu_after=gpu_state())
         if row["backend_executed"] != {"reference": "paged_reference"}.get(backend, backend):
             raise RuntimeError(f"requested {backend!r}, engine ran {row['backend_executed']!r}")
-        (run.path / f"profile_{backend}_{sampler}_b{b}_r{rep}.txt").write_text(
+        (run.path / f"profile_{backend}_{sampler}_{attn}_b{b}_r{rep}.txt").write_text(
             table, encoding="utf-8")
         with JsonlWriter(out) as w:
             w.write({"key": key, **row})
         logger.info("%s: median step %.2f ms, sdpa %s, gpu %s", key, row["step_ms_median"],
                     row["sdpa_ops"], row["gpu_after"])
         del engine
+        gc.collect()  # the phase wrappers form reference cycles; free the KV pool now
         torch.cuda.empty_cache()
     run.finish()
     (run.path / "summary.json").write_text(json.dumps(

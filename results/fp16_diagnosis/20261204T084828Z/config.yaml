@@ -1,0 +1,4 @@
+n_prompts: 32
+new_tokens: 64
+dtype: float16
+reference: HF sdpa, one prompt

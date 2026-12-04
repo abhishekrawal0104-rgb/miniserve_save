@@ -77,8 +77,19 @@ class Generation:
     hf_ids: list[list[int]]
     our_logits: list[torch.Tensor]  # per prompt [NEW_TOKENS, vocab], float32 on CPU
     hf_logits: list[torch.Tensor]
+    max_num_seqs: int = 64  # 64: all 32 prompts in one batch; 1: one prompt at a time
     rows: list[dict] = field(default_factory=list)  # compare_prompt per prompt
     report_dir: Path | None = None  # results/gpu_equivalence/<run_id>
+
+
+def _tokenized_prompts() -> list[list[int]]:
+    from transformers import AutoTokenizer
+
+    from miniserve.models.loader import resolve_model_dir
+
+    spec = yaml.safe_load(CONFIG.read_text(encoding="utf-8"))
+    tok = AutoTokenizer.from_pretrained(resolve_model_dir(spec["hf_id"], spec["revision"]))
+    return [tok(p)["input_ids"] for p in PROMPTS]
 
 
 def _hf_generate(dtype: str) -> tuple[list[list[int]], list[list[int]], list[torch.Tensor]]:
@@ -112,15 +123,16 @@ def _hf_generate(dtype: str) -> tuple[list[list[int]], list[list[int]], list[tor
     return prompts, hf_ids, hf_logits
 
 
-def _engine_generate(dtype: str, backend: str, prompts: list[list[int]]
+def _engine_generate(dtype: str, backend: str, prompts: list[list[int]], max_num_seqs: int = 64
                      ) -> tuple[str, list[list[int]], list[torch.Tensor]]:
     """MiniServe's greedy outputs and the logits it sampled from, all prompts in one batch."""
-    from miniserve.config import EngineConfig
+    from miniserve.config import EngineConfig, SchedulerConfig
     from miniserve.engine import LLMEngine
 
     spec = yaml.safe_load(CONFIG.read_text(encoding="utf-8"))
     cfg = EngineConfig(model=spec["hf_id"], revision=spec["revision"], dtype=dtype,
-                       device="cuda", kv_budget_bytes=KV_BUDGET_BYTES, attention_backend=backend)
+                       device="cuda", kv_budget_bytes=KV_BUDGET_BYTES, attention_backend=backend,
+                       scheduler=SchedulerConfig(max_num_seqs=max_num_seqs))
     engine = LLMEngine.from_config(cfg)
     recorded: dict[str, list[torch.Tensor]] = defaultdict(list)
     sample = engine.sampler.sample
@@ -193,7 +205,7 @@ def write_report(gen: Generation, rows: list[dict]) -> Path:
     config = {"model": spec["hf_id"], "revision": spec["revision"], "dtype": gen.dtype,
               "new_tokens": NEW_TOKENS, "n_prompts": len(PROMPTS), "hf_attention": "sdpa",
               "kv_budget_bytes": KV_BUDGET_BYTES, "test": "tests/test_gpu_engine.py",
-              "attention_backend_requested": gen.backend}
+              "attention_backend_requested": gen.backend, "max_num_seqs": gen.max_num_seqs}
     run = create_run("gpu_equivalence", config, seed=0, dtype=gen.dtype,
                      attention_backend=gen.attention_backend, results_root=REPO / "results")
     report = {
@@ -302,3 +314,22 @@ def test_batched_vs_reference_fp16_is_recorded(fp16: dict[str, Generation]) -> N
     report = _write_backend_comparison(fp16)
     assert fp16["paged_batched"].attention_backend == "paged_batched"
     assert math.isfinite(report["max_abs_logit_diff"])
+
+
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_engine_one_prompt_at_a_time_matches_hf_fp16(fp16: dict[str, Generation],
+                                                    backend: str) -> None:
+    """Regression guard, in addition to (not instead of) the batched float16 gate above.
+
+    With max_num_seqs = 1 every matmul has the same shape as HF's one-prompt generate, so the
+    engine should reproduce HF's float16 tokens (diagnosis run 20261204T084828Z: 32/32). The
+    batched gate differs because float16 matmul results depend on the batch size."""
+    base = fp16[backend]
+    prompts = _tokenized_prompts()
+    name, ours, logits = _engine_generate("float16", backend, prompts, max_num_seqs=1)
+    gen = Generation(dtype="float16", backend=backend, attention_backend=name, ours=ours,
+                     hf_ids=base.hf_ids, our_logits=logits, hf_logits=base.hf_logits,
+                     max_num_seqs=1)
+    gen.rows = [compare_prompt(gen, i) for i in range(len(PROMPTS))]
+    gen.report_dir = write_report(gen, gen.rows)
+    check_against_hf(gen)
