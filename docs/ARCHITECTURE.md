@@ -126,6 +126,21 @@ languages.
   its `query_len` new positions with a causal mask offset by `context_len - query_len`. Handles
   prefill chunks, decodes and speculative verification (query length k+1) with one code path.
   Grouped-query attention expands KV heads to match query heads (or uses SDPA's GQA support).
+- **Batched (`attention/batched.py`, `engine.attention_backend: paged_batched`, phase 1E).**
+  The same contract and results as the reference without its per-sequence loop. A step's
+  sequences form a decode group (query 1) and a chunk group (query > 1: prefill chunks,
+  multi-token queries), so decodes are never padded to a long chunk. On the first layer of a
+  step the backend builds, on the CPU from `AttentionMetadata.host` (lengths and block tables
+  kept as Python values by `for_paged`): a padded slot table `[G, L]`, a boolean mask
+  `[G, 1, Q, L]` (key `p` visible to query `j` iff `p < context_len` and
+  `p <= context_len - query_len + j`) and each query's row; one packed host-to-device copy;
+  cached in `meta.plan_cache` for the other layers. Per layer: write the new K/V (as the
+  reference), gather K/V for the whole group with one index op, gather the queries, one SDPA
+  call with `enable_gqa=True`, copy valid rows out. Padded keys are masked; padded query rows
+  are computed and dropped; key 0 is always visible, so no row is fully masked. Temporary
+  memory per layer: the gathered K and V, `2 * G * L * Hkv * D` elements; the persistent cache
+  is untouched. `reference` remains the default; run.json records
+  `attention_backend_requested` and the backend that ran, and a mismatch stops the run.
 - **Triton decode kernel (`attention/triton_decode.py`, optional, Linux + CUDA).** One program per
   (sequence, head), iterating over the block table with an online softmax. Must match the
   reference within tolerance; used only when importable, and the backend is recorded per run.
