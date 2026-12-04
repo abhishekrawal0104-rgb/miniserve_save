@@ -11,15 +11,29 @@ For sequence ``s``:
   context, which only a cache-backed backend (P2) can serve.
 
 ``block_tables`` and ``slot_mapping`` stay ``None`` until the paged KV cache exists (P2).
+
+``for_paged`` also keeps the step's lengths and block tables as host-side tuples (``host``), so a
+backend can plan tensor shapes on the CPU without reading device tensors back (which waits for
+the GPU). ``plan_cache`` lets a backend build its per-step index tensors once, on the first
+layer, and reuse them in every other layer of the same step.
 """
 
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
-from typing import Protocol
+from dataclasses import dataclass, field
+from typing import Any, Protocol
 
 import torch
+
+
+@dataclass(frozen=True)
+class HostLayout:
+    """The step's layout as plain Python values (CPU), in sequence order."""
+
+    query_lens: tuple[int, ...]
+    context_lens: tuple[int, ...]
+    block_tables: tuple[tuple[int, ...], ...]
 
 
 @dataclass
@@ -29,6 +43,8 @@ class AttentionMetadata:
     context_lens: torch.Tensor  # [S] int64, tokens attended to, including the new ones
     block_tables: torch.Tensor | None = None  # [S, max_blocks] int64, padded with 0
     slot_mapping: torch.Tensor | None = None  # [T] int64, cache slot per new token, from P2
+    host: HostLayout | None = None  # set by for_paged
+    plan_cache: dict[Any, Any] = field(default_factory=dict, repr=False, compare=False)
 
     @property
     def num_seqs(self) -> int:
@@ -80,6 +96,8 @@ class AttentionMetadata:
             context_lens=torch.tensor(list(context_lens), dtype=torch.int64, device=device),
             block_tables=tables,
             slot_mapping=torch.tensor(list(slot_mapping), dtype=torch.int64, device=device),
+            host=HostLayout(tuple(query_lens), tuple(context_lens),
+                            tuple(tuple(t) for t in block_tables)),
         )
 
     def positions(self) -> torch.Tensor:

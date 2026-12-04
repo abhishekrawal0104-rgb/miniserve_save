@@ -22,6 +22,7 @@ from pathlib import Path
 
 import torch
 
+from miniserve.attention.batched import PagedBatchedBackend
 from miniserve.attention.reference import PagedReferenceBackend
 from miniserve.clock import Clock, RealClock
 from miniserve.config import EngineConfig
@@ -43,6 +44,9 @@ from miniserve.utils.runs import JsonlWriter
 
 logger = logging.getLogger(__name__)
 
+# config.attention_backend -> the paged backend class (each reports its own ``name``)
+_BACKENDS = {"reference": PagedReferenceBackend, "paged_batched": PagedBatchedBackend}
+
 
 class LLMEngine:
     def __init__(
@@ -54,10 +58,10 @@ class LLMEngine:
         clock: Clock | None = None,
         step_trace: JsonlWriter | None = None,
     ) -> None:
-        if config.attention_backend != "reference":
+        if config.attention_backend not in _BACKENDS:
             raise NotImplementedError(
                 f"attention_backend {config.attention_backend!r} is not implemented yet; "
-                "only 'reference' (paged PyTorch) exists"
+                f"available: {sorted(_BACKENDS)}"
             )
         dtype = DTYPES[config.dtype]
         model_dtype = next(model.parameters()).dtype
@@ -70,7 +74,7 @@ class LLMEngine:
         self.clock = clock or RealClock()
         self.step_trace = step_trace
         self.cache = CacheEngine(model.args, num_blocks, config.block_size, dtype, config.device)
-        self.backend = PagedReferenceBackend(self.cache)
+        self.backend = _BACKENDS[config.attention_backend](self.cache)
         model.set_attention_backend(self.backend)
         self.block_manager = BlockManager(
             num_blocks, config.block_size, config.scheduler.watermark

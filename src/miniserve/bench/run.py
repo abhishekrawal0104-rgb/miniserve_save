@@ -57,9 +57,20 @@ def _build_system(cfg: ExperimentConfig):
     return LLMEngine.from_config(cfg.engine)
 
 
-def _system_meta(system) -> dict:
+# engine.attention_backend (config) -> the backend name the engine must report when it runs
+EXPECTED_BACKEND = {"reference": "paged_reference", "paged_batched": "paged_batched"}
+
+
+def _system_meta(system, cfg: ExperimentConfig) -> dict:
     if isinstance(system, LLMEngine):  # what actually runs, not what was asked
-        return {"attention_backend": system.attention_backend, "num_blocks": system.num_blocks}
+        requested = cfg.engine.attention_backend
+        if system.attention_backend != EXPECTED_BACKEND.get(requested):
+            raise RuntimeError(
+                f"attention backend requested {requested!r} but the engine runs "
+                f"{system.attention_backend!r}; refusing to record a mislabelled run"
+            )
+        return {"attention_backend": system.attention_backend,
+                "attention_backend_requested": requested, "num_blocks": system.num_blocks}
     return system.meta()
 
 
@@ -76,7 +87,7 @@ def run_experiment(cfg: ExperimentConfig, args: argparse.Namespace) -> Path:
                          f"{cfg.data.n_docs}")
     run.update_meta(
         system=cfg.system,
-        **_system_meta(engine),
+        **_system_meta(engine, cfg),
         block_size=cfg.engine.block_size,
         data_source=cfg.data.source,
         data_repo=src.repo_id,

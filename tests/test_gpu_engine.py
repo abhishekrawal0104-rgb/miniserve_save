@@ -16,6 +16,12 @@ Both runs record our logits next to HF's. For every prompt the run folder
 - ``max_abs_logit_diff``: max |ours - HF| over the vocabulary and over every position whose
   input is still identical (up to and including the divergence).
 A small ``hf_gap`` with a small ``max_abs_logit_diff`` is a near-tie; a large gap is a bug.
+
+Phase 1E: every check runs for both paged backends (``reference`` and ``paged_batched``), on the
+same HF generation, each with its own run folder. ``paged_batched`` is also compared directly
+with ``reference``: float32 logits must agree within ``MAX_BACKEND_LOGIT_DIFF`` at every
+position where both backends have produced the same tokens so far (the float16 comparison is
+recorded, not asserted). The float16 acceptance bar is unchanged for both backends.
 Run with ``-s`` to see the listing.
 """
 
@@ -24,7 +30,7 @@ from __future__ import annotations
 import json
 import math
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import pytest
@@ -38,6 +44,8 @@ CONFIG = REPO / "configs" / "models" / "qwen2.5-0.5b-instruct.yaml"
 NEW_TOKENS = 64
 MIN_IDENTICAL = 0.95
 KV_BUDGET_BYTES = 512 * 2**20
+BACKENDS = ["reference", "paged_batched"]
+MAX_BACKEND_LOGIT_DIFF = 1e-3  # float32, paged_batched vs reference (approved 2026-12-04)
 TOPICS = [
     "the water cycle", "how vaccines work", "the history of the printing press",
     "why the sky is blue", "the rules of cricket", "how a compiler works",
@@ -63,20 +71,22 @@ PROMPTS = [f"Write a short paragraph about {t}." for t in TOPICS] + OTHER
 @dataclass
 class Generation:
     dtype: str
-    attention_backend: str
+    backend: str  # engine.attention_backend asked for
+    attention_backend: str  # what the engine reports it ran
     ours: list[list[int]]
     hf_ids: list[list[int]]
     our_logits: list[torch.Tensor]  # per prompt [NEW_TOKENS, vocab], float32 on CPU
     hf_logits: list[torch.Tensor]
+    rows: list[dict] = field(default_factory=list)  # compare_prompt per prompt
+    report_dir: Path | None = None  # results/gpu_equivalence/<run_id>
 
 
-def _generate(dtype: str) -> Generation:
+def _hf_generate(dtype: str) -> tuple[list[list[int]], list[list[int]], list[torch.Tensor]]:
+    """Token ids of the prompts, HF's greedy continuations and HF's logits per step."""
     if not torch.cuda.is_available():
         pytest.fail("this @gpu test needs CUDA; run it with -m gpu on a GPU machine")
     from transformers import AutoModelForCausalLM, AutoTokenizer, GenerationConfig
 
-    from miniserve.config import EngineConfig
-    from miniserve.engine import LLMEngine
     from miniserve.models.loader import resolve_model_dir
 
     spec = yaml.safe_load(CONFIG.read_text(encoding="utf-8"))
@@ -99,9 +109,18 @@ def _generate(dtype: str) -> Generation:
             hf_logits.append(torch.stack([lg[0].float().cpu() for lg in out.logits]))
     del hf
     torch.cuda.empty_cache()
+    return prompts, hf_ids, hf_logits
 
+
+def _engine_generate(dtype: str, backend: str, prompts: list[list[int]]
+                     ) -> tuple[str, list[list[int]], list[torch.Tensor]]:
+    """MiniServe's greedy outputs and the logits it sampled from, all prompts in one batch."""
+    from miniserve.config import EngineConfig
+    from miniserve.engine import LLMEngine
+
+    spec = yaml.safe_load(CONFIG.read_text(encoding="utf-8"))
     cfg = EngineConfig(model=spec["hf_id"], revision=spec["revision"], dtype=dtype,
-                       device="cuda", kv_budget_bytes=KV_BUDGET_BYTES)
+                       device="cuda", kv_budget_bytes=KV_BUDGET_BYTES, attention_backend=backend)
     engine = LLMEngine.from_config(cfg)
     recorded: dict[str, list[torch.Tensor]] = defaultdict(list)
     sample = engine.sampler.sample
@@ -114,17 +133,26 @@ def _generate(dtype: str) -> Generation:
     engine.sampler.sample = recording_sample
     reqs = [engine.add_request(ids, max_new_tokens=NEW_TOKENS) for ids in prompts]
     engine.run_until_complete()
-    backend = engine.attention_backend
+    name = engine.attention_backend
     del engine
     torch.cuda.empty_cache()
-    return Generation(
-        dtype=dtype,
-        attention_backend=backend,
-        ours=[list(r.output_ids) for r in reqs],
-        hf_ids=hf_ids,
-        our_logits=[torch.stack(recorded[r.request_id]) for r in reqs],
-        hf_logits=hf_logits,
-    )
+    return name, [list(r.output_ids) for r in reqs], [torch.stack(recorded[r.request_id])
+                                                      for r in reqs]
+
+
+def _generate_all(dtype: str) -> dict[str, Generation]:
+    """One HF generation, then each backend; each backend's report is written as soon as it
+    has run (the engine runs in between keep run IDs, which are per second, distinct)."""
+    prompts, hf_ids, hf_logits = _hf_generate(dtype)
+    out = {}
+    for backend in BACKENDS:
+        name, ours, logits = _engine_generate(dtype, backend, prompts)
+        gen = Generation(dtype=dtype, backend=backend, attention_backend=name, ours=ours,
+                         hf_ids=hf_ids, our_logits=logits, hf_logits=hf_logits)
+        gen.rows = [compare_prompt(gen, i) for i in range(len(PROMPTS))]
+        gen.report_dir = write_report(gen, gen.rows)
+        out[backend] = gen
+    return out
 
 
 def float16_step(x: float) -> float:
@@ -164,7 +192,8 @@ def write_report(gen: Generation, rows: list[dict]) -> Path:
     spec = yaml.safe_load(CONFIG.read_text(encoding="utf-8"))
     config = {"model": spec["hf_id"], "revision": spec["revision"], "dtype": gen.dtype,
               "new_tokens": NEW_TOKENS, "n_prompts": len(PROMPTS), "hf_attention": "sdpa",
-              "kv_budget_bytes": KV_BUDGET_BYTES, "test": "tests/test_gpu_engine.py"}
+              "kv_budget_bytes": KV_BUDGET_BYTES, "test": "tests/test_gpu_engine.py",
+              "attention_backend_requested": gen.backend}
     run = create_run("gpu_equivalence", config, seed=0, dtype=gen.dtype,
                      attention_backend=gen.attention_backend, results_root=REPO / "results")
     report = {
@@ -175,6 +204,7 @@ def write_report(gen: Generation, rows: list[dict]) -> Path:
                                                                   strict=True)),
         "identical_sequences": sum(r["diverged_at"] is None for r in rows),
         "max_abs_logit_diff": max(r["max_abs_logit_diff"] for r in rows),
+        "all_logits_finite": all(bool(torch.isfinite(x).all()) for x in gen.our_logits),
         "prompts": rows,
     }
     (run.path / "divergences.json").write_text(json.dumps(report, indent=2) + "\n",
@@ -186,12 +216,14 @@ def write_report(gen: Generation, rows: list[dict]) -> Path:
 def check_against_hf(gen: Generation) -> None:
     assert all(len(o) == NEW_TOKENS for o in gen.ours), "engine did not produce 64 tokens"
     assert all(len(h) == NEW_TOKENS for h in gen.hf_ids), "HF did not produce 64 tokens"
-    rows = [compare_prompt(gen, i) for i in range(len(PROMPTS))]
-    path = write_report(gen, rows)
+    assert all(torch.isfinite(x).all() for x in gen.our_logits), "NaN/inf in MiniServe logits"
+    assert all(torch.isfinite(x).all() for x in gen.hf_logits), "NaN/inf in HF logits"
+    rows, path = gen.rows, gen.report_dir
     found = [r for r in rows if r["diverged_at"] is not None]
     worst = max(r["max_abs_logit_diff"] for r in rows)
-    print(f"\n{gen.dtype}: {len(PROMPTS)} prompts, {len(found)} diverged within {NEW_TOKENS} "
-          f"tokens; max |logit diff| before divergence {worst:.4g}; report {path}")
+    print(f"\n{gen.dtype} {gen.attention_backend}: {len(PROMPTS)} prompts, {len(found)} "
+          f"diverged within {NEW_TOKENS} tokens; max |logit diff| before divergence "
+          f"{worst:.4g}; report {path}")
     for r in found:
         print(f"  prompt {r['prompt']:2d}: position {r['diverged_at']:2d}, "
               f"ours {r['ours_token']}, HF {r['hf_token']}, HF gap {r['hf_gap']:.4g}, "
@@ -205,19 +237,68 @@ def check_against_hf(gen: Generation) -> None:
     assert identical >= MIN_IDENTICAL, f"only {identical:.1%} identical; divergences {listing}"
 
 
-@pytest.fixture(scope="module")
-def fp16() -> Generation:
-    return _generate("float16")
+def compare_backends(ref: Generation, bat: Generation) -> dict:
+    """paged_batched vs reference logits, per prompt, over the positions where both backends
+    have produced the same tokens so far (so their inputs are identical)."""
+    per_prompt, sq_sum, count = [], 0.0, 0
+    for i in range(len(PROMPTS)):
+        a, b = ref.ours[i], bat.ours[i]
+        pos = next((j for j, (x, y) in enumerate(zip(a, b, strict=True)) if x != y), None)
+        upto = (NEW_TOKENS - 1 if pos is None else pos) + 1
+        diff = (bat.our_logits[i][:upto] - ref.our_logits[i][:upto]).abs()
+        sq_sum += float((diff.double() ** 2).sum())
+        count += diff.numel()
+        per_prompt.append({"prompt": i, "outputs_diverge_at": pos,
+                           "max_abs_logit_diff": diff.max().item()})
+    return {
+        "dtype": ref.dtype,
+        "reference_run": ref.report_dir.name,
+        "paged_batched_run": bat.report_dir.name,
+        "identical_sequences": sum(r["outputs_diverge_at"] is None for r in per_prompt),
+        "max_abs_logit_diff": max(r["max_abs_logit_diff"] for r in per_prompt),
+        "rms_logit_diff": math.sqrt(sq_sum / count),
+        "prompts": per_prompt,
+    }
+
+
+def _write_backend_comparison(gens: dict[str, Generation]) -> dict:
+    report = compare_backends(gens["reference"], gens["paged_batched"])
+    path = gens["paged_batched"].report_dir / "backend_comparison.json"
+    path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    print(f"\n{report['dtype']} paged_batched vs reference: identical sequences "
+          f"{report['identical_sequences']}/{len(PROMPTS)}, max |logit diff| "
+          f"{report['max_abs_logit_diff']:.4g}, RMS {report['rms_logit_diff']:.4g}; {path}")
+    return report
 
 
 @pytest.fixture(scope="module")
-def fp32() -> Generation:
-    return _generate("float32")
+def fp16() -> dict[str, Generation]:
+    return _generate_all("float16")
 
 
-def test_engine_matches_hf_greedy_fp16(fp16: Generation) -> None:
-    check_against_hf(fp16)
+@pytest.fixture(scope="module")
+def fp32() -> dict[str, Generation]:
+    return _generate_all("float32")
 
 
-def test_engine_matches_hf_greedy_fp32(fp32: Generation) -> None:
-    check_against_hf(fp32)
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_engine_matches_hf_greedy_fp16(fp16: dict[str, Generation], backend: str) -> None:
+    check_against_hf(fp16[backend])
+
+
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_engine_matches_hf_greedy_fp32(fp32: dict[str, Generation], backend: str) -> None:
+    check_against_hf(fp32[backend])
+
+
+def test_batched_logits_match_reference_fp32(fp32: dict[str, Generation]) -> None:
+    report = _write_backend_comparison(fp32)
+    assert fp32["paged_batched"].attention_backend == "paged_batched"
+    assert report["max_abs_logit_diff"] <= MAX_BACKEND_LOGIT_DIFF, report["max_abs_logit_diff"]
+
+
+def test_batched_vs_reference_fp16_is_recorded(fp16: dict[str, Generation]) -> None:
+    """Diagnostic only: float16 differences between the backends are written, not asserted."""
+    report = _write_backend_comparison(fp16)
+    assert fp16["paged_batched"].attention_backend == "paged_batched"
+    assert math.isfinite(report["max_abs_logit_diff"])

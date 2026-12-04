@@ -24,7 +24,7 @@ import yaml
 T = TypeVar("T")
 
 Dtype = Literal["float32", "float16", "bfloat16"]
-AttentionBackendName = Literal["reference", "triton"]
+AttentionBackendName = Literal["reference", "paged_batched", "triton"]
 PolicyName = Literal["fcfs", "sjf_tokens", "vtc_token", "cf_vtc"]  # ARCHITECTURE §6.4
 PreemptionMode = Literal["recompute"]  # swap is out of scope (ARCHITECTURE §6.1)
 QuantMethod = Literal["none", "int8", "int4_library"]  # ARCHITECTURE §7.3

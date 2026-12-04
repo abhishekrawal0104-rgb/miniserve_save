@@ -213,6 +213,28 @@ def find_code():
     raise SystemExit(f"code archive {CODE_ARCHIVE} not found under {INPUT_ROOT}")
 
 
+def link_results(code):
+    """Make the job's results/ live inside WORK, so every result file is in Kaggle's saved
+    output as soon as it is written (not only if the job reaches its end). Returns "live", or
+    "copied" where symlinks are unavailable (then results/ is copied at the end)."""
+    live = WORK / "results"
+    probe = WORK / ".symlink_probe"
+    try:
+        os.symlink(WORK, probe, target_is_directory=True)
+        probe.unlink()
+    except OSError as exc:
+        print(f"[kaggle_runner] no symlinks here ({exc}); results/ is copied at the end",
+              flush=True)
+        return "copied"
+    src = code / "results"
+    if src.is_dir():
+        shutil.copytree(src, live, dirs_exist_ok=True)
+        shutil.rmtree(src)
+    live.mkdir(parents=True, exist_ok=True)
+    os.symlink(live, src, target_is_directory=True)
+    return "live"
+
+
 def run_logged(cmd, cwd, log):
     log.write(f"$ {cmd}\n")
     log.flush()
@@ -230,7 +252,8 @@ def main():
     WORK.mkdir(parents=True, exist_ok=True)
     info = {"command": COMMAND, "expect_gpu": EXPECT_GPU, "start_time": now(),
             "end_time": None, "gpu_name": gpu_name(), "commit": None,
-            "python_version": platform.python_version(), "status": None, "exit_code": None}
+            "python_version": platform.python_version(), "status": None, "exit_code": None,
+            "results_mode": None}
 
     def save(status):
         info["status"], info["end_time"] = status, now()
@@ -243,6 +266,7 @@ def main():
         return
     code = find_code()
     info["commit"] = (code / COMMIT_FILE).read_text(encoding="utf-8").strip()
+    info["results_mode"] = link_results(code)
     with open(WORK / "job.log", "w", encoding="utf-8") as log:
         if not os.environ.get("KJOB_SKIP_INSTALL"):
             rc = run_logged(f'"{sys.executable}" -m pip install -q -e ".[dev,bench]"', code, log)
@@ -251,7 +275,7 @@ def main():
                 save("install_failed")
                 return
         info["exit_code"] = run_logged(COMMAND, code, log)
-    if (code / "results").is_dir():
+    if info["results_mode"] == "copied" and (code / "results").is_dir():
         shutil.copytree(code / "results", WORK / "results", dirs_exist_ok=True)
     save("finished" if info["exit_code"] == 0 else "command_failed")
 

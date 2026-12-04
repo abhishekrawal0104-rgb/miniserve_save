@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import math
+from pathlib import Path
+
 import pytest
 import torch
 
@@ -12,7 +15,8 @@ V = 5  # vocabulary size of the hand-built logits
 
 def _gen(ours: list[int], hf: list[int], our_logits: torch.Tensor,
          hf_logits: torch.Tensor) -> ge.Generation:
-    return ge.Generation("float16", "paged_reference", [ours], [hf], [our_logits], [hf_logits])
+    return ge.Generation(dtype="float16", backend="reference", attention_backend="paged_reference",
+                         ours=[ours], hf_ids=[hf], our_logits=[our_logits], hf_logits=[hf_logits])
 
 
 def _pad(tokens: list[int]) -> list[int]:
@@ -55,3 +59,27 @@ def test_float16_step_matches_torch(x: float, step: float) -> None:
     if x:
         h = torch.tensor(abs(x), dtype=torch.float16)
         assert (torch.nextafter(h, torch.tensor(1e4, dtype=torch.float16)) - h).item() == step
+
+
+def test_backend_comparison_uses_only_positions_with_identical_inputs() -> None:
+    hf_l = torch.zeros(ge.NEW_TOKENS, V)
+    ref_l, bat_l = hf_l.clone(), hf_l.clone()
+    bat_l[3, 1] = 2e-4  # before the backends' outputs split: counts
+    bat_l[20] = 50.0  # after they split at position 10: inputs differ, must not count
+    ref = ge.Generation(dtype="float32", backend="reference", attention_backend="paged_reference",
+                        ours=[_pad([1] * 11)], hf_ids=[_pad([])], our_logits=[ref_l],
+                        hf_logits=[hf_l])
+    bat = ge.Generation(dtype="float32", backend="paged_batched", attention_backend="paged_batched",
+                        ours=[_pad([1] * 10 + [2])], hf_ids=[_pad([])], our_logits=[bat_l],
+                        hf_logits=[hf_l])
+    ref.report_dir = bat.report_dir = Path("r")
+    orig = ge.PROMPTS
+    ge.PROMPTS = ["only one"]
+    try:
+        report = ge.compare_backends(ref, bat)
+    finally:
+        ge.PROMPTS = orig
+    assert report["prompts"][0]["outputs_diverge_at"] == 10
+    assert report["max_abs_logit_diff"] == pytest.approx(2e-4)
+    assert report["identical_sequences"] == 0
+    assert report["rms_logit_diff"] == pytest.approx(math.sqrt((2e-4) ** 2 / (11 * V)))

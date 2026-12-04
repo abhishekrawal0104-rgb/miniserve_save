@@ -189,6 +189,10 @@ def test_runner_runs_command_and_saves_log_info_and_results(tmp_path: Path) -> N
     assert info["start_time"] <= info["end_time"]
     assert "hello from the job" in (work / "job.log").read_text(encoding="utf-8")
     assert (work / "results" / "exp" / "20270101T000000Z" / "summary.json").is_file()
+    # "live": results/ is a link into the saved output (Linux, Kaggle); "copied": no symlinks
+    assert info["results_mode"] in ("live", "copied")
+    if info["results_mode"] == "live":
+        assert (tmp_path / "code" / "results").is_symlink()
 
 
 def test_runner_copies_code_kaggle_unpacked_out_of_read_only_input(tmp_path: Path) -> None:

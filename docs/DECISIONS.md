@@ -428,6 +428,34 @@ alternatives considered, reason. Newest at the bottom.
   Linux / Python 3.12: torch 2.5.1, xformers 0.0.28.post3, numpy 1.26.4. MiniServe's own
   environment is unaffected.
 
+### 2026-12-04 · P1E · `paged_batched` attention backend (Part A of the approved plan)
+- **Evidence:** M1 run 20261203T221920Z: decode step median 37.4 ms with 1 sequence, 834.6 ms
+  with 64. A CPU op count on the tiny model attributes ~98% of the per-sequence growth to the
+  reference attention's per-sequence loop (about 26 ops per sequence per layer).
+- **Decision:** new backend `attention/batched.py` (`engine.attention_backend: paged_batched`).
+  Sequences split into a decode group (query 1) and a chunk group (query > 1), so decodes are
+  never padded to a prefill chunk. Per step, on the first layer: padded slot table
+  `[G, L]`, mask `[G, 1, Q, L]` (key < context and causal, bottom-right aligned) and query rows,
+  built on the CPU from host-side lists that `AttentionMetadata.for_paged` now keeps
+  (`host`), copied to the device in one packed transfer and cached on the metadata
+  (`plan_cache`) for the other layers. Per layer: K/V gather with one index op, one SDPA call
+  with `enable_gqa=True`, valid rows copied out. The reference backend is unchanged and stays
+  the default and the oracle; run.json records `attention_backend_requested` and the backend
+  that ran, and a mismatch stops the run.
+- **Alternatives:** one padded group for all sequences (decodes would pay for a 512-token chunk);
+  per-layer metadata from device tensors (`.tolist()` waits for the GPU every layer); a Triton
+  kernel reading blocks in place (no gather copy, but Linux-only and not testable on the
+  laptop: deferred until profiling shows attention still dominates); CUDA graphs (deferred).
+- **Trade-off:** each layer gathers K/V for every context position of every sequence, padded
+  to the longest context in its group: temporary `2 * G * L * Hkv * D` elements per layer.
+- **Tests:** float32 equality with the reference (atol 1e-5) for prefill, chunks, decodes,
+  mixes, multi-token queries, GQA 4/4, 4/2, 4/1, block sizes 1/3/16, uneven contexts and 40
+  random schedules; exact greedy equality of the two engines on both tiny models at batch 1, 4,
+  16. GPU: both backends against HF (float32 32/32 gate, float16 bar unchanged at 95%), batched
+  vs reference float32 logits within 1e-3 (approved), profiling and the sweep in one job.
+- **Kaggle runner:** results/ is now a symlink into /kaggle/working (`results_mode: live` in
+  job_info.json), so result files are part of the saved output as soon as they are written.
+
 ## Ideas
 
 (Ideas that belong to later phases go here instead of being built now.)

@@ -374,3 +374,16 @@ def test_m1_batch_sweep_configs_share_model_data_and_sizes() -> None:
         assert cfg.system == system and cfg.name == ref.name
         assert cfg.engine == ref.engine and cfg.data == ref.data and cfg.workload == ref.workload
 
+
+
+def test_batched_sweep_config_differs_from_the_baseline_only_in_backend() -> None:
+    from dataclasses import replace
+
+    exp = REPO_ROOT / "configs" / "experiments"
+    base = load_yaml(exp / "m1_batch_sweep.yaml", ExperimentConfig)
+    new = load_yaml(exp / "m1_batch_sweep_batched.yaml", ExperimentConfig)
+    assert (base.engine.attention_backend, new.engine.attention_backend) == (
+        "reference", "paged_batched")
+    assert replace(new.engine, attention_backend="reference") == base.engine
+    assert (new.name, new.data, new.workload, new.system) == (
+        base.name, base.data, base.workload, base.system)
