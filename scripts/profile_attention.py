@@ -48,6 +48,56 @@ SDPA_OPS = ("aten::_scaled_dot_product_flash_attention",
             "aten::_scaled_dot_product_attention_math")
 
 
+PHASES = {"schedule": ("scheduler", "schedule"), "model": ("runner", "execute"),
+          "sample": ("sampler", "sample"), "update": ("scheduler", "update")}
+
+
+def tag_phases(engine: LLMEngine) -> None:
+    """Wrap the engine's step phases in profiler ranges (on this engine instance only)."""
+    for tag, (owner, method) in PHASES.items():
+        obj = getattr(engine, owner)
+        real = getattr(obj, method)
+
+        def wrapped(*args, _real=real, _tag=f"phase:{tag}", **kwargs):
+            with torch.profiler.record_function(_tag):
+                return _real(*args, **kwargs)
+
+        setattr(obj, method, wrapped)
+
+
+def counts_by_phase(prof, steps: int) -> dict[str, dict[str, float]]:
+    """Per step: CUDA syncs, memcpys and kernel launches under each phase range."""
+    out: dict[str, dict[str, float]] = {}
+    kinds = {"syncs": lambda n: "Synchronize" in n, "memcpys": lambda n: "Memcpy" in n,
+             "launches": lambda n: n in ("cudaLaunchKernel", "cuLaunchKernel")}
+    for e in prof.events():
+        kind = next((k for k, f in kinds.items() if f(e.name)), None)
+        if kind is None:
+            continue
+        p, phase = e.cpu_parent, "other"
+        while p is not None:
+            if p.name.startswith("phase:"):
+                phase = p.name[6:]
+                break
+            p = p.cpu_parent
+        out.setdefault(phase, dict.fromkeys(kinds, 0.0))[kind] += 1 / steps
+    return out
+
+
+def gpu_state() -> dict[str, float | None]:
+    """SM clock (MHz), temperature (C) and power (W) from nvidia-smi, or None."""
+    import subprocess
+
+    try:
+        out = subprocess.run(["nvidia-smi", "--query-gpu=clocks.sm,temperature.gpu,power.draw",
+                              "--format=csv,noheader,nounits"], capture_output=True, text=True,
+                             check=True, timeout=10).stdout.splitlines()[0]
+        clock, temp, power = (float(x) for x in out.split(","))
+        return {"sm_clock_mhz": clock, "temp_c": temp, "power_w": power}
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError):
+        return {"sm_clock_mhz": None, "temp_c": None, "power_w": None}
+
+
 def _decoding(engine: LLMEngine, reqs) -> bool:
     return all(len(r.output_ids) >= 1 for r in reqs)
 
@@ -90,6 +140,7 @@ def profile_one(engine: LLMEngine, *, batch: int, steps: int, warmup: int, promp
     if on_cuda:
         activities.append(torch.profiler.ProfilerActivity.CUDA)
     engine.reset_kv_peak()
+    tag_phases(engine)
     with torch.profiler.profile(activities=activities) as prof:
         for _ in range(steps):
             engine.step()
@@ -122,6 +173,7 @@ def profile_one(engine: LLMEngine, *, batch: int, steps: int, warmup: int, promp
         "cuda_memcpy_calls_per_step": count(lambda k: "Memcpy" in k) / steps,
         "kernel_launches_per_step": count(lambda k: k in ("cudaLaunchKernel",
                                                           "cuLaunchKernel")) / steps,
+        "by_phase_per_step": counts_by_phase(prof, steps),
         "device_ms_top": device_ms[:15],
         "device_ms_total": sum(ms for _, ms in device_ms),
         "peak_temporary_bytes": peak_extra,
@@ -148,6 +200,8 @@ def main(argv: list[str] | None = None) -> Path:
     parser.add_argument("--steps", type=int, default=20)
     parser.add_argument("--warmup", type=int, default=5)
     parser.add_argument("--prompt-len", type=int, default=128)
+    parser.add_argument("--repeats", type=int, default=1,
+                        help="interleaved repeats; backend order alternates every repeat")
     parser.add_argument("--results-root", default="results")
     parser.add_argument("--resume")
     args = parser.parse_args(argv)
@@ -164,28 +218,35 @@ def main(argv: list[str] | None = None) -> Path:
         attention_backend=",".join(backends), results_root=args.results_root)
     out = run.path / "measurements.jsonl"
     done = completed_keys(out, "key") if out.exists() else set()
-    for backend in backends:
-        todo = [b for b in sizes if f"{backend}:b{b}" not in done]
-        if not todo:
+    plan = []  # interleaved: every repeat visits each size, backends in alternating order
+    for rep in range(args.repeats):
+        for b in sizes:
+            for backend in (backends if rep % 2 == 0 else backends[::-1]):
+                plan.append((rep, b, backend))
+    for rep, b, backend in plan:
+        key = f"{backend}:b{b}:r{rep}"
+        if key in done:
             continue
-        for b in todo:  # a fresh engine per batch size: same state for every measurement
-            engine = LLMEngine.from_config(engine_config(backend, "cuda"))
-            row, table = profile_one(engine, batch=b, steps=args.steps, warmup=args.warmup,
-                                     prompt_len=args.prompt_len)
-            if row["backend_executed"] != {"reference": "paged_reference"}.get(backend, backend):
-                raise RuntimeError(f"requested {backend!r}, engine ran {row['backend_executed']!r}")
-            (run.path / f"profile_{backend}_b{b}.txt").write_text(table, encoding="utf-8")
-            with JsonlWriter(out) as w:
-                w.write({"key": f"{backend}:b{b}", **row})
-            logger.info("%s b%d: median step %.1f ms, sdpa %s", backend, b,
-                        row["step_ms_median"], row["sdpa_ops"])
-            del engine
-            torch.cuda.empty_cache()
+        engine = LLMEngine.from_config(engine_config(backend, "cuda"))  # fresh: same state
+        before = gpu_state()
+        row, table = profile_one(engine, batch=b, steps=args.steps, warmup=args.warmup,
+                                 prompt_len=args.prompt_len)
+        row.update(repeat=rep, gpu_before=before, gpu_after=gpu_state())
+        if row["backend_executed"] != {"reference": "paged_reference"}.get(backend, backend):
+            raise RuntimeError(f"requested {backend!r}, engine ran {row['backend_executed']!r}")
+        (run.path / f"profile_{backend}_b{b}_r{rep}.txt").write_text(table, encoding="utf-8")
+        with JsonlWriter(out) as w:
+            w.write({"key": key, **row})
+        logger.info("%s: median step %.2f ms, sdpa %s, gpu %s", key, row["step_ms_median"],
+                    row["sdpa_ops"], row["gpu_after"])
+        del engine
+        torch.cuda.empty_cache()
     run.finish()
     (run.path / "summary.json").write_text(json.dumps(
-        {r["key"]: {k: r[k] for k in ("step_ms_median", "step_ms_p90", "aten_ops_per_step",
-                                      "kernel_launches_per_step", "cuda_sync_calls_per_step",
-                                      "sdpa_ops", "peak_temporary_bytes", "device_ms_total")}
+        {r["key"]: {k: r.get(k) for k in ("step_ms_median", "step_ms_p90", "aten_ops_per_step",
+                                          "kernel_launches_per_step", "cuda_sync_calls_per_step",
+                                          "by_phase_per_step", "sdpa_ops", "peak_temporary_bytes",
+                                          "device_ms_total", "gpu_before", "gpu_after")}
          for r in map(json.loads, out.read_text(encoding="utf-8").splitlines())},
         indent=2) + "\n", encoding="utf-8")
     logger.info("profile written to %s", run.path)

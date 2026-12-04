@@ -33,3 +33,24 @@ def test_profile_one_measures_decode_steps(tiny_qwen2_dir: Path, backend: str,
     assert sum(row["sdpa_ops"].values()) > 0  # the SDPA implementation that ran is recorded
     assert row["kv_bytes_in_use_peak"] > 0 and row["peak_temporary_bytes"] is None
     assert "aten::" in table
+    assert isinstance(row["by_phase_per_step"], dict)  # empty on CPU: no CUDA runtime calls
+
+
+def test_counts_by_phase_attributes_cuda_calls_to_the_nearest_phase() -> None:
+    from types import SimpleNamespace as NS
+
+    sample = NS(name="phase:sample", cpu_parent=None)
+    model = NS(name="phase:model", cpu_parent=None)
+    item = NS(name="aten::item", cpu_parent=sample)
+    events = [
+        NS(name="cudaStreamSynchronize", cpu_parent=item),  # sampler .item(): sync + copy
+        NS(name="cudaMemcpyAsync", cpu_parent=item),
+        NS(name="cudaStreamSynchronize", cpu_parent=item),
+        NS(name="cudaLaunchKernel", cpu_parent=NS(name="aten::mm", cpu_parent=model)),
+        NS(name="cudaDeviceSynchronize", cpu_parent=None),  # outside any phase
+        NS(name="aten::add", cpu_parent=model),  # not a CUDA runtime call: ignored
+    ]
+    got = pa.counts_by_phase(NS(events=lambda: events), steps=2)
+    assert got["sample"] == {"syncs": 1.0, "memcpys": 0.5, "launches": 0.0}
+    assert got["model"] == {"syncs": 0.0, "memcpys": 0.0, "launches": 0.5}
+    assert got["other"]["syncs"] == 0.5
