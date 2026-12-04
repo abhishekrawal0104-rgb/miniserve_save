@@ -11,6 +11,8 @@ requires-python = ">=3.11"
 dependencies = [
     "torch",
     "pyyaml>=6.0",
+    "safetensors",
+    "huggingface_hub",
 ]
 
 [project.optional-dependencies]
@@ -33,6 +35,12 @@ bench = [
 ]
 gpu = [
     "triton; sys_platform == 'linux'",
+]
+# Laptop-side tool for scripts/kaggle_job.py. `six` is listed because kaggle 2.2.5 imports it
+# without declaring it.
+kaggle = [
+    "kaggle",
+    "six",
 ]
 
 [tool.hatch.build.targets.wheel]
