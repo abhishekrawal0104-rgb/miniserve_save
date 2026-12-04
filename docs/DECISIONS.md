@@ -462,6 +462,38 @@ alternatives considered, reason. Newest at the bottom.
   20261204T035759Z/035805Z/035940Z/035946Z, profile_attention 20261204T040008Z, m1_batch_sweep
   20261204T040835Z. `reference` stays the default until the human decides.
 
+### 2026-12-04 · P1F · Float16 gate: blocked by batch-dependent float16 matmuls (threshold unchanged)
+- **Finding:** batched MiniServe 28/32 vs HF one-at-a-time (bar 31/32) for every attention
+  path; HF batched against itself also 28/32; MiniServe one prompt at a time equals HF bit for
+  bit (32/32, max logit diff 0); float32 attention and `allow_fp16_reduced_precision_reduction
+  = False` do not help; a row's float16 linear-layer output changes once M >= 2 (gemv vs GEMM).
+  Runs: fp16_diagnosis 20261204T084828Z, 20261204T102902Z; gpu_equivalence 20261204T1411..-1418.
+- **Decision:** keep the gate and its 31/32 threshold; report it as BLOCKED. Add a separate
+  one-prompt-at-a-time float16 guard (bar 31/32) that does pass, to catch real regressions.
+- **Alternatives:** lower the threshold or count ties (changes the gate: not allowed); run the
+  gate unbatched (drops the batching it exists to test); batch-invariant matmul kernels (the
+  real fix; custom kernels, out of scope).
+
+### 2026-12-04 · P1F · Part B: batched sampler
+- **Decision:** one argmax + one host copy for greedy rows, one batched log_softmax + gather +
+  one host copy for forced rows; sampled rows unchanged. Evidence: sampler syncs at batch 64
+  39.2 -> 2.0 per step, decode step 51.98 -> 45.93 ms (profile_attention 20261204T103842Z,
+  same session, 3 interleaved repeats). Tokens and GPU gate results unchanged.
+
+### 2026-12-04 · P1F · Fused SDPA as an opt-in (`engine.attention_kernel: efficient`)
+- **Decision:** paged_batched can expand K/V to the query heads and force the memory-efficient
+  kernel (the only fused kernel on the T4; it needs equal head counts). Errors where it cannot
+  run; default stays `default` (math SDPA). Same session: batch 64 773.9 -> 895.0 output tok/s,
+  peak GPU memory -41 MiB (m1_batch_sweep 20261204T141834Z vs 20261204T144654Z); float32 32/32
+  (gpu_equivalence 20261204T141406Z); but float16 one prompt at a time 27/32 (20261204T141815Z)
+  where the default path gives 32/32, so it is not validated for float16.
+- **Alternatives:** make it the default (fails a correctness guard); Triton kernel (deferred).
+
+### 2026-12-04 · P1F · Validation status recorded per run
+- **Decision:** `attention/validation.py` maps (executed backend, dtype) to the gates passed,
+  with run IDs; run.json records it (`attention_validation`) and the run logs a warning when
+  not passed. `reference` remains the default backend.
+
 ## Ideas
 
 (Ideas that belong to later phases go here instead of being built now.)
@@ -478,5 +510,9 @@ alternatives considered, reason. Newest at the bottom.
   explicit mask + GQA) is still about half of device time. Options: try the memory-efficient
   SDPA kernel (e.g. K/V expanded to Hq heads, or a mask form it accepts) and check what the
   profiler dispatches; or the Triton in-place decode kernel (no gather, no padding).
-- Part B (approved plan, not built): one batched `log_softmax` + gather for forced tokens in
-  the sampler, one block-table transfer per step. b64 still makes ~89.5 CUDA syncs per step.
+- Part B: sampler done (P1F). Still open: one block-table transfer per step in
+  `AttentionMetadata.for_paged` (b64 still makes 52.3 CUDA syncs per step, profile
+  20261204T103842Z).
+- Batch-invariant matmuls (fixed reduction order whatever the batch size) would let a batched
+  float16 engine reproduce one-at-a-time results exactly; needed only if the float16 gate must
+  pass while batching.

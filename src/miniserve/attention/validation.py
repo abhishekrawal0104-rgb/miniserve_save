@@ -21,6 +21,13 @@ VALIDATION: dict[tuple[str, str], tuple[bool, str]] = {
     ("paged_batched", "float32"): (True, "float32 gate passed: 32/32; vs reference max |logit "
                                          "diff| 1.79e-4 (gpu_equivalence 20261204T103549Z)"),
     ("paged_batched", "float16"): (False, _FP16_BLOCKED + " (20261204T103831Z)"),
+    ("paged_batched_efficient", "float32"): (True, "float32 gate passed: 32/32; vs reference "
+                                                   "max |logit diff| 1.37e-4 (gpu_equivalence "
+                                                   "20261204T141406Z)"),
+    ("paged_batched_efficient", "float16"): (False, "FAILED batched float16 gate: 28/32 "
+                                                    "(20261204T141211Z) and FAILED the one-prompt-"
+                                                    "at-a-time guard: 27/32 (20261204T141815Z); "
+                                                    "the fused kernel rounds differently from HF"),
 }
 
 

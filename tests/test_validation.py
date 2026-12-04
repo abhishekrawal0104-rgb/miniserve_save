@@ -14,8 +14,13 @@ def test_float32_paths_passed_and_float16_is_marked_failed() -> None:
 
 
 def test_unknown_combinations_are_not_validated() -> None:
-    assert validation_status("paged_batched_efficient", "float16") == (
-        False, "not validated on the GPU")
+    assert validation_status("paged_batched", "bfloat16") == (False, "not validated on the GPU")
+
+
+def test_fused_kernel_is_validated_in_float32_only() -> None:
+    assert validation_status("paged_batched_efficient", "float32")[0] is True
+    passed, text = validation_status("paged_batched_efficient", "float16")
+    assert passed is False and "27/32" in text
 
 
 def test_every_entry_cites_a_run_id() -> None:

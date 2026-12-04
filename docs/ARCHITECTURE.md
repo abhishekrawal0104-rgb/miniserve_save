@@ -141,6 +141,10 @@ languages.
   memory per layer: the gathered K and V, `2 * G * L * Hkv * D` elements; the persistent cache
   is untouched. `reference` remains the default; run.json records
   `attention_backend_requested` and the backend that ran, and a mismatch stops the run.
+  `engine.attention_kernel: efficient` (opt-in, paged_batched only) expands K/V to the query
+  heads and forces SDPA's memory-efficient kernel (reported as `paged_batched_efficient`;
+  an error where it cannot run). `attention/validation.py` records which GPU gates each
+  backend and dtype have passed (run.json `attention_validation`); see docs/notes/phase-1f.md.
 - **Triton decode kernel (`attention/triton_decode.py`, optional, Linux + CUDA).** One program per
   (sequence, head), iterating over the block table with an online softmax. Must match the
   reference within tolerance; used only when importable, and the backend is recorded per run.

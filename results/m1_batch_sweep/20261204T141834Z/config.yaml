@@ -1,0 +1,53 @@
+name: m1_batch_sweep
+engine:
+  model: Qwen/Qwen2.5-0.5B-Instruct
+  revision: 7ae557604adf67be50417f59c2c2f167def9a775
+  dtype: float16
+  device: cuda
+  block_size: 16
+  kv_fraction: 0.9
+  kv_budget_bytes: null
+  attention_backend: paged_batched
+  attention_kernel: default
+  seed: 0
+  max_model_len: null
+  scheduler:
+    max_num_seqs: 64
+    max_num_batched_tokens: 512
+    chunked_prefill: true
+    policy: fcfs
+    preemption: recompute
+    watermark: 0.01
+  spec:
+    enabled: false
+    draft_model: null
+    draft_revision: null
+    num_speculative_tokens: 4
+  quant:
+    method: none
+data:
+  source: indicgenbench_flores_in
+  split: test
+  langs:
+  - eng_Latn
+  n_docs: 192
+  p: 3
+  q: 2
+  normalization: NFC
+workload:
+  modes:
+  - batch
+  repeats: 3
+  warmup: 5
+  seed: 0
+  batch_sizes:
+  - 1
+  - 4
+  - 16
+  - 64
+  online:
+    rate_per_s: 1.0
+    n_requests: 100
+    clients_per_lang: 10
+    mix: {}
+system: miniserve

@@ -19,13 +19,15 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 
-# Categorical slots 1-4 of the dataviz reference palette (light surface), in fixed order.
+# Categorical slots 1-5 of the dataviz reference palette (light surface), in fixed order.
 # MiniServe runs are told apart by the attention backend recorded in run.json.
 COLORS = {"miniserve": "#257de0", "hf": "#f47230", "vllm": "#00b894",
-          "miniserve:paged_reference": "#f2a600", "miniserve:paged_batched": "#257de0"}
+          "miniserve:paged_reference": "#f2a600", "miniserve:paged_batched": "#257de0",
+          "miniserve:paged_batched_efficient": "#ee7fac"}
 LABELS = {"miniserve": "MiniServe", "hf": "HF generate", "vllm": "vLLM",
           "miniserve:paged_reference": "MiniServe (reference)",
-          "miniserve:paged_batched": "MiniServe (paged_batched)"}
+          "miniserve:paged_batched": "MiniServe (paged_batched)",
+          "miniserve:paged_batched_efficient": "MiniServe (paged_batched, fused SDPA)"}
 GRID, AXIS, INK, INK_2 = "#e7e7e7", "#c2c2c2", "#0b0b0b", "#5c5c5c"
 PANELS = [
     ("ttft_ms", "Time to first token (ms)", 1.0, True),
@@ -49,7 +51,7 @@ def load_series(run_dir: Path, lang: str) -> tuple[str, str, dict[int, dict]]:
     return system, meta["run_id"], by_size
 
 
-def _label_line_ends(ax, ends: list[tuple[float, float, str]], gap_px: float = 10.0) -> None:
+def _label_line_ends(ax, ends: list[tuple[float, float, str]], gap_px: float = 12.0) -> None:
     """Name each line at its last point, nudging labels apart vertically so none overlap."""
     fig = ax.figure
     fig.canvas.draw()  # final limits and scales, so data -> pixel is exact
@@ -65,7 +67,7 @@ def _label_line_ends(ax, ends: list[tuple[float, float, str]], gap_px: float = 1
 
 def plot(runs: list[Path], lang: str, out: Path) -> Path:
     series = [load_series(r, lang) for r in runs]
-    fig, axes = plt.subplots(2, 2, figsize=(9.0, 6.4), dpi=150)
+    fig, axes = plt.subplots(2, 2, figsize=(10.0, 6.8), dpi=150)
     for ax, (metric, title, scale, log_y) in zip(axes.flat, PANELS, strict=True):
         ends: list[tuple[float, float, str]] = []
         for system, _, by_size in series:
@@ -95,9 +97,11 @@ def plot(runs: list[Path], lang: str, out: Path) -> Path:
         ax.set_xlabel("batch size (requests per wave)", color=INK_2, fontsize=8)
     handles, labels = axes[0][0].get_legend_handles_labels()
     fig.legend(handles, labels, loc="upper right", frameon=False, fontsize=8, ncol=len(series))
-    ids = " · ".join(f"{LABELS[s]} {rid}" for s, rid, _ in series)
-    fig.text(0.01, 0.01, f"{lang} · median, 95% CI · runs: {ids}", fontsize=6, color=INK_2)
-    fig.tight_layout(rect=(0, 0.03, 1, 0.95))
+    ids = [f"{LABELS[s]} {rid}" for s, rid, _ in series]
+    lines = [" · ".join(ids[i : i + 3]) for i in range(0, len(ids), 3)]
+    footer = f"{lang} · median, 95% CI · runs: " + "\n".join(lines)
+    fig.text(0.01, 0.01, footer, fontsize=6, color=INK_2, va="bottom")
+    fig.tight_layout(rect=(0, 0.02 + 0.018 * len(lines), 1, 0.95))
     out.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(out)
     plt.close(fig)
