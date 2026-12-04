@@ -74,6 +74,185 @@ alternatives considered, reason. Newest at the bottom.
   3.10, below `requires-python >= 3.11`). CI uses 3.11, the minimum supported version.
 - **Reason:** test the lower bound in CI and a current version locally.
 
+### 2026-12-01 · P1 · `safetensors` and `huggingface_hub` are core dependencies
+- **Decision:** moved from the `bench` extra to core dependencies. `transformers` stays in
+  `bench` and is imported only by tests and benchmarks.
+- **Alternatives:** keep them optional and import lazily.
+- **Reason:** the engine cannot load weights without them. Neither pins `torch`. Approved by the
+  human on 2026-12-01.
+
+### 2026-12-01 · P1 · Parse `config.json` directly, both RoPE layouts
+- **Decision:** `ModelArgs.from_hf_config` reads the raw dict. It accepts the old layout
+  (top-level `rope_theta` + `rope_scaling`, used by the Hub checkpoints) and the new one
+  (`rope_parameters`, written by `transformers` v5). It rejects with `UnsupportedModelError`:
+  sliding-window attention, RoPE types other than `default`/`llama3`, `partial_rotary_factor
+  != 1`, activations other than `silu`, and unknown architectures.
+- **Alternatives:** build a `transformers` config object and read its attributes.
+- **Reason:** keeps `transformers` out of the serving path, and makes every unsupported feature
+  an explicit error instead of a silently different model.
+
+### 2026-12-01 · P1 · Module names mirror Hugging Face; q/k/v and gate/up stay unfused
+- **Decision:** `model.layers.{i}.self_attn.q_proj` etc. match checkpoint names, and the loader
+  checks them against an explicit list (`expected_weight_shapes`).
+- **Alternatives:** fused `qkv_proj` and `gate_up_proj` (as vLLM does), with a renaming map.
+- **Reason:** readability and a trivially checkable mapping first. Fusion is a speed change for
+  later (see Ideas).
+
+### 2026-12-01 · P1 · RoPE frequencies are not a module buffer
+- **Decision:** `inv_freq` is computed in float32 on CPU and kept as a plain attribute; cos/sin
+  are computed in float32 and cast to the activation dtype, as transformers does.
+- **Alternatives:** a non-persistent buffer.
+- **Reason:** `model.to(float16)` casts buffers, which would round the frequencies. Building
+  the model under the `meta` device must also still produce real frequencies.
+
+### 2026-12-01 · P1 · Loader builds on `meta`, then loads strictly
+- **Decision:** construct under `torch.device("meta")`, `to_empty` on the target device, cast,
+  re-tie embeddings, then `load_state_dict(strict=True)`. Missing, unexpected and wrong-shape
+  tensors are collected and raised together. Old `rotary_emb.inv_freq` tensors are ignored (logged).
+  For tied configs an extra `lm_head.weight` is accepted only if it equals the embedding.
+- **Alternatives:** random-init on the device and copy; `strict=False`.
+- **Reason:** no wasted random init for 3B models, and no silently missing weights.
+
+### 2026-12-01 · P1 · Dense backend repeats KV heads with `repeat_interleave`
+- **Decision:** grouped-query attention expands each KV head to `num_heads / num_kv_heads`
+  consecutive query heads, like transformers' `repeat_kv`.
+- **Alternatives:** SDPA's `enable_gqa=True`.
+- **Reason:** explicit and identical to the reference. A deliberate swap to `.repeat` (wrong
+  head pairing) made 11 tests fail, so the tests do pin this down.
+
+### 2026-12-01 · P1 · GPU float16 tolerance
+- **Decision:** the @gpu test on Qwen2.5-0.5B-Instruct requires an identical last-token argmax,
+  finite logits, and max |Δ logit| ≤ 0.1 against transformers (both float16, SDPA).
+- **Alternatives:** relative tolerance; atol 1e-2.
+- **Reason:** logits are of order ±20, and float16 accumulation differences of about 1e-2 are
+  normal. Approved by the human on 2026-12-01. The float32 CPU tolerance stays at 1e-4.
+
+### 2026-12-01 · P1 · Pinned revision for Qwen2.5-0.5B-Instruct
+- **Decision:** `configs/models/qwen2.5-0.5b-instruct.yaml` pins commit
+  `7ae557604adf67be50417f59c2c2f167def9a775` (Hub API, looked up 2026-12-01). Hub ids without a
+  revision are rejected by `resolve_model_dir`.
+
+### 2026-12-01 · Tooling · `scripts/kaggle_job.py` runs GPU jobs from the laptop
+- **Decision:** a small CLI (approved by the human as "option A", outside the phase plan) that
+  uploads `git archive HEAD` plus the commit hash as the private dataset `<user>/miniserve-code`,
+  pushes a generated runner as a private Kaggle script kernel (GPU, internet, machine shape
+  `NvidiaTeslaT4`), polls the status and downloads the outputs to the git-ignored `kaggle_runs/`.
+- **Safety rules:** uncommitted changes to tracked files are refused, so each result maps to one
+  commit. Only committed files are uploaded, so git-ignored `data/` never leaves the laptop. The
+  runner checks the GPU name and records `gpu_mismatch` instead of running on another GPU
+  (golden rule 4). It always exits 0 so Kaggle keeps the outputs; the real outcome and the
+  command's exit code are in `job_info.json`, and `run`/`fetch` return non-zero unless the
+  status is `finished`.
+- **Alternatives:** clone a private GitHub repo inside the job (needs a GitHub token on Kaggle);
+  run notebooks by hand (slow, error-prone).
+- **Reason:** every GPU step until M5 needs this. Kaggle's own help (kaggle 2.2.5) says P100 is
+  retired and the default GPU is the T4; the T4 is still requested explicitly and checked.
+- **Known limits:** jobs wait in Kaggle's normal GPU queue and use the weekly quota. Gated models
+  will need `HF_TOKEN` inside the job, which is not wired up yet (decide before P6). The
+  `kaggle` extra lists `six` because kaggle 2.2.5 imports it without declaring it.
+
+### 2026-12-01 · Tooling · Kaggle jobs run one at a time
+- **Finding:** a kernel mounts the *latest* version of `<user>/miniserve-code` when it starts,
+  not the version current at submission. Uploading new code while a job is queued would make
+  that job run the newer commit (`job_info.json` would still record which commit ran, so it is
+  detectable, not silent).
+- **Decision:** submit Kaggle jobs one at a time until the tool pins dataset versions or uses
+  one dataset per commit (see Ideas).
+
+### 2026-12-01 · P2 · BlockManager keyed by request id, LIFO free list
+- **Decision:** the §5.2 API takes a hashable request id (the `Request` class arrives in P3).
+  The free list is a LIFO stack, so allocation is deterministic. Every operation is all or
+  nothing: a failed `allocate`/`append_slots` changes nothing.
+- **Alternatives:** take a `Request` object now; FIFO free list.
+- **Reason:** keeps P2 independent of P3. Determinism makes failures reproducible.
+
+### 2026-12-01 · P2 · Watermark applies to admissions only
+- **Decision:** `can_allocate`/`allocate` keep `int(watermark * num_blocks)` blocks free;
+  `append_slots` for a running request may use them.
+- **Alternatives:** apply the watermark to every allocation.
+- **Reason:** the reserve exists so running requests can grow without immediate preemption
+  (vLLM does the same). Applying it to appends would preempt sooner, for no benefit.
+
+### 2026-12-01 · P2 · Explicit bottom-right causal mask in the paged backend
+- **Decision:** `PagedReferenceBackend` passes an explicit boolean mask
+  (`key_pos <= context_len - query_len + i`) to SDPA instead of `is_causal=True`.
+- **Alternatives:** `is_causal=True`.
+- **Reason:** with fewer queries than keys (chunks, decodes, verification), SDPA's `is_causal`
+  aligns the mask top-left, so a decode would see only key 0. Replacing the mask with
+  `is_causal` on purpose made 21 tests fail, so this is pinned down.
+
+### 2026-12-01 · P2 · `profile_num_blocks` subtracts the activation peak
+- **Decision:** after loading weights, run one dense forward over `max_num_batched_tokens`
+  tokens, measure the peak extra allocation, then
+  `num_blocks = floor((free - activation_peak) * kv_fraction / bytes_per_block)`.
+- **Alternatives:** use `mem_get_info()` free memory as is (ARCHITECTURE §5.3 wording).
+- **Reason:** activations are freed after the dummy forward, so raw free memory would
+  over-count and the first real large step could run out of memory. Not covered: the reference
+  backend's per-sequence gather at long contexts, which needs extra memory beyond this
+  estimate. Capacity experiments use the explicit `kv_budget_bytes` instead.
+
+### 2026-12-01 · P2 · Block tables padded with 0
+- **Decision:** `AttentionMetadata.for_paged` pads block tables to the longest one with 0.
+  Entries past `ceil(context_len / B)` are never read.
+- **Alternatives:** pad with -1.
+- **Reason:** 0 is always a valid index, so an accidental read cannot crash the gather. The
+  tests check outputs, so a wrong read would still be caught.
+
+### 2026-12-01 · P3 · One bookkeeping rule for prefill, decode and recompute
+- **Decision:** a request computes `all_token_ids[num_computed : num_computed + n]` each step;
+  when `num_computed` reaches `num_tokens` the next token is sampled. Preemption sets
+  `num_computed = 0` and keeps `output_ids`, so recompute is just a longer prefill.
+- **Alternatives:** separate code paths for prefill, decode and recompute.
+- **Reason:** one path means one set of tests. Breaking the reset on purpose made the
+  preemption tests fail, so recompute correctness is pinned down.
+
+### 2026-12-01 · P3 · Test grid for batch size × token budget
+- **Decision:** greedy-equivalence tests use (max_num_seqs, max_num_batched_tokens) in
+  {(1, 8), (1, 32), (4, 8), (4, 32), (16, 16), (16, 32)}, keeping the P0 rule
+  `max_num_batched_tokens >= max_num_seqs`. Approved by the human on 2026-12-01.
+- **Alternatives:** (16, 8) as PROMPTS.md lists it, which would need dropping the P0 rule.
+- **Reason:** with 16 running decodes, a budget of 8 cannot serve one token each. Every
+  combination still chunks prompts (lengths 1–40).
+
+### 2026-12-01 · P3 · Preemption from continuing prefills, strict FCFS admission
+- **Decision:** running prefill chunks may preempt the policy's victim, like decodes. Admission
+  stops at the first waiting request that does not fit (no skipping ahead). Approved by the
+  human on 2026-12-01.
+- **Alternatives:** only decodes preempt; admit any request that fits.
+- **Reason:** without the first, mid-prefill requests can deadlock a full pool. The second keeps
+  FCFS a clean, vLLM-like baseline for RQ3.
+
+### 2026-12-01 · P3 · Impossible requests are rejected at `add_request`
+- **Decision:** reject if `prompt + max_new_tokens > max_model_len`; if
+  `ceil((prompt + max_new_tokens - 1) / B) > num_blocks - watermark_blocks`; or, with chunked
+  prefill off, if `prompt + max_new_tokens - 1 > max_num_batched_tokens` (a recompute must fit
+  in one step).
+- **Alternatives:** accept and fail later.
+- **Reason:** such a request would preempt itself forever. `- 1` because the last sampled
+  token is never fed back.
+
+### 2026-12-01 · P3 · Timestamps and the step trace
+- **Decision:** all timestamps in ms from an injectable clock. `arrival_ts` at `add_request`;
+  `first_scheduled_ts` when first scheduled; `first_token_ts` and `finish_ts` at the end of the
+  step that produced them, read after sampling (which copies tokens to the CPU and so waits for
+  the GPU). `steps.jsonl` records per-step composition, including `decode_context_tokens` for
+  the simulator's step-time model (§10).
+- **Reason:** the end-of-step time is when a token is available to the user; the explicit
+  clock lets P9's simulator replace real time.
+
+### 2026-12-01 · P3 · Forced log-probs in float32 on the selected rows
+- **Decision:** `log_softmax(logits.float())[forced_id]` for each forced step. Matches
+  transformers teacher-forced log-probs within 1e-4 on the tiny models, including under
+  preemption.
+
 ## Ideas
 
 (Ideas that belong to later phases go here instead of being built now.)
+
+- Fused `qkv_proj` and `gate_up_proj` weights (fewer, larger matmuls) once correctness is
+  locked in; measure the effect on 0.5B–1.5B decode before keeping it.
+- Cache cos/sin tables for all positions up to `max_model_len` instead of computing per step.
+- Kaggle tool: one dataset per commit (`miniserve-code-<sha8>`) or pinned dataset versions,
+  so several jobs can be queued at once; plus a cleanup command for old datasets.
+- Paged reference backend: batch the per-sequence gathers (pad to the longest context) to cut
+  Python overhead before writing the Triton kernel.
