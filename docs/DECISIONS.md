@@ -455,6 +455,12 @@ alternatives considered, reason. Newest at the bottom.
   vs reference float32 logits within 1e-3 (approved), profiling and the sweep in one job.
 - **Kaggle runner:** results/ is now a symlink into /kaggle/working (`results_mode: live` in
   job_info.json), so result files are part of the saved output as soon as they are written.
+- **Outcome (T4, commit 1421516):** float32 gates pass (both backends 32/32 vs HF; batched vs
+  reference max 1.79e-4); float16 28/32 for both (bar 31/32 not met, ties only); per-sequence
+  decode cost 12.72 -> 0.257 ms; batch-64 throughput 73.3 -> 748.8 output tok/s; peak KV in use
+  byte-identical; +115.8 MiB temporary memory at batch 64. Runs: gpu_equivalence
+  20261204T035759Z/035805Z/035940Z/035946Z, profile_attention 20261204T040008Z, m1_batch_sweep
+  20261204T040835Z. `reference` stays the default until the human decides.
 
 ## Ideas
 
@@ -466,4 +472,11 @@ alternatives considered, reason. Newest at the bottom.
 - Kaggle tool: one dataset per commit (`miniserve-code-<sha8>`) or pinned dataset versions,
   so several jobs can be queued at once; plus a cleanup command for old datasets.
 - Paged reference backend: batch the per-sequence gathers (pad to the longest context) to cut
-  Python overhead before writing the Triton kernel.
+  Python overhead before writing the Triton kernel. (Done as `paged_batched`, phase 1E.)
+- Fused decode attention (2026-12-04 evidence, profile 20261204T040008Z): at batch 64 the
+  math SDPA (score matrix materialised; `aten::_scaled_dot_product_attention_math` dispatched,
+  explicit mask + GQA) is still about half of device time. Options: try the memory-efficient
+  SDPA kernel (e.g. K/V expanded to Hq heads, or a mask form it accepts) and check what the
+  profiler dispatches; or the Triton in-place decode kernel (no gather, no padding).
+- Part B (approved plan, not built): one batched `log_softmax` + gather for forced tokens in
+  the sampler, one block-table transfer per step. b64 still makes ~89.5 CUDA syncs per step.

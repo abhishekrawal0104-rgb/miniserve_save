@@ -19,9 +19,13 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 
-# Categorical slots 1-3 of the dataviz reference palette (light surface), in fixed order.
-COLORS = {"miniserve": "#257de0", "hf": "#f47230", "vllm": "#00b894"}
-LABELS = {"miniserve": "MiniServe", "hf": "HF generate", "vllm": "vLLM"}
+# Categorical slots 1-4 of the dataviz reference palette (light surface), in fixed order.
+# MiniServe runs are told apart by the attention backend recorded in run.json.
+COLORS = {"miniserve": "#257de0", "hf": "#f47230", "vllm": "#00b894",
+          "miniserve:paged_reference": "#f2a600", "miniserve:paged_batched": "#257de0"}
+LABELS = {"miniserve": "MiniServe", "hf": "HF generate", "vllm": "vLLM",
+          "miniserve:paged_reference": "MiniServe (reference)",
+          "miniserve:paged_batched": "MiniServe (paged_batched)"}
 GRID, AXIS, INK, INK_2 = "#e7e7e7", "#c2c2c2", "#0b0b0b", "#5c5c5c"
 PANELS = [
     ("ttft_ms", "Time to first token (ms)", 1.0, True),
@@ -32,13 +36,17 @@ PANELS = [
 
 
 def load_series(run_dir: Path, lang: str) -> tuple[str, str, dict[int, dict]]:
-    """(system, run_id, {batch size: metrics}) from one batch-sweep run folder."""
+    """(series key, run_id, {batch size: metrics}) from one batch-sweep run folder. The key is
+    the system, plus the attention backend for MiniServe runs that record one."""
     summary = json.loads((run_dir / "summary.json").read_text(encoding="utf-8"))
-    run_id = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))["run_id"]
+    meta = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
     (system, modes), = summary.items()
     if "batch" not in modes:
         raise ValueError(f"{run_dir} has no batch-sweep results")
-    return system, run_id, {int(k[1:]): v[lang] for k, v in modes["batch"].items() if lang in v}
+    if system == "miniserve" and f"miniserve:{meta.get('attention_backend')}" in LABELS:
+        system = f"miniserve:{meta['attention_backend']}"
+    by_size = {int(k[1:]): v[lang] for k, v in modes["batch"].items() if lang in v}
+    return system, meta["run_id"], by_size
 
 
 def _label_line_ends(ax, ends: list[tuple[float, float, str]], gap_px: float = 10.0) -> None:

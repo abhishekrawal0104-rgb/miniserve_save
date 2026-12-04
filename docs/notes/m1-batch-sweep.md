@@ -105,3 +105,22 @@ a plan and approval first.
    float32 the engine matches HF on every token, so the float16 differences are rounding.
 8. **Why is peak GPU memory not a fair comparison?** Paged engines reserve their pool up front;
    only "KV bytes in use" compares like with like.
+
+## Update 2026-12-04: phase 1E, `paged_batched` attention
+
+The same sweep with only `engine.attention_backend: paged_batched`
+(`results/m1_batch_sweep/20261204T040835Z`, commit `1421516`, Tesla T4; details and correctness
+in `docs/notes/phase-1e.md`). Output tokens/s, median [95% CI]:
+
+| batch | MiniServe reference (`20261203T221920Z`) | MiniServe paged_batched (`20261204T040835Z`) | HF generate | vLLM |
+|---|---|---|---|---|
+| 1 | 24.0 [23.9, 24.1] | 29.19 [29.15, 29.24] | 31.9 [31.9, 32.0] | 137.9 [137.6, 142.3] |
+| 4 | 44.9 [44.9, 45.1] | 91.01 [90.92, 91.25] | 106.1 [105.3, 106.5] | 437.2 [436.6, 437.7] |
+| 16 | 63.6 [63.6, 64.1] | 287.8 [287.0, 289.6] | 335.6 [335.0, 336.5] | 1175.7 [1175.0, 1175.9] |
+| 64 | 73.3 [73.0, 73.4] | 748.8 [748.4, 751.5] | 919.7 [919.3, 919.8] | 2276.6 [2275.3, 2281.6] |
+
+The per-sequence decode cost fell from 12.72 to 0.257 ms per sequence per step (least squares
+over each run's decode-only steps); peak KV in use is byte-identical to the reference run.
+MiniServe is now within 1.23x of HF generate at batch 64 (919.7 / 748.8) and 3.04x behind vLLM.
+
+![P1E sweep](../figures/p1e_batch_sweep.png)

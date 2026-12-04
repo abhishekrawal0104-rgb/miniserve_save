@@ -1,8 +1,9 @@
 # Phase 1E — Batched paged attention (`paged_batched`): how it works
 
-**Status (2026-12-04):** implemented and verified on CPU. GPU validation, profiling and the
-benchmark sweep are prepared as one Kaggle job and have **not run yet** (the Kaggle login had
-expired); every GPU number below is `TODO(run needed)`.
+**Status (2026-12-04):** implemented, verified on CPU, and run on a Tesla T4 (Kaggle job
+`p1e-batched`, commit `1421516`, 2026-12-04 03:54-04:35 UTC). Float32 correctness gates pass;
+the float16 95% bar is **not met by either backend** (28/32 each, all divergences at ties).
+Decode throughput at batch 64 rose from 73.3 to 748.8 output tokens/s.
 
 ## Why
 
@@ -71,31 +72,93 @@ contexts up to L tokens gathers `2 * 64 * L * 2 * 64` float16 values per layer (
   95%, i.e. 31/32, unchanged); batched vs reference float32 logits within 1e-3; float16
   comparison recorded; CUDA mixed uneven batches on Qwen's head layout in float16 and float32.
 
-## GPU results
+## GPU results (Tesla T4, commit `1421516`)
 
-| Check | Result | Run ID |
+### Correctness (`results/gpu_equivalence/`)
+
+| Check | reference | paged_batched |
 |---|---|---|
-| HF float32, reference / paged_batched | `TODO(run needed)` | |
-| HF float16 (bar 31/32), reference / paged_batched | `TODO(run needed)` | |
-| batched vs reference, float32 max / RMS logit diff | `TODO(run needed)` | |
-| SDPA implementation dispatched on the T4 | `TODO(run needed)` | |
-| Decode step ms at 1 and 64 sequences, both backends | `TODO(run needed)` | |
-| Marginal ms per extra sequence (target <= 1 ms; baseline ~13 ms) | `TODO(run needed)` | |
-| Sweep throughput, TTFT, peak KV, peak GPU memory | `TODO(run needed)` | |
+| HF float32: first token / identical sequences (gate 32/32) | 32 / 32 (run `20261204T035940Z`) | 32 / 32 (run `20261204T035946Z`) |
+| HF float32: max logit diff before divergence | 1.4e-4 | 1.5e-4 |
+| HF float16: identical sequences (bar 31/32) | **28/32, fails** (run `20261204T035759Z`) | **28/32, fails** (run `20261204T035805Z`) |
+| NaN/inf in logits | none | none |
 
-To produce them (one Kaggle job):
+paged_batched vs reference (`backend_comparison.json` in the paged_batched runs):
 
-```
-python scripts/kaggle_job.py run --job p1e-batched --cmd "python -m pytest -m gpu -s -v -rA tests/; python scripts/profile_attention.py; python scripts/gpu_run.py --config configs/experiments/m1_batch_sweep_batched.yaml"
-```
+| | identical sequences | max abs logit diff | RMS logit diff |
+|---|---|---|---|
+| float32 (gate <= 1e-3) | 32/32 | 1.79e-4 (passes) | 4.46e-6 |
+| float16 (recorded only) | 28/32 | 0.105 | 7.22e-3 |
+
+Float16 divergences against HF, all at near-ties (one side's gap 0, the other's 1 or 2 float16
+steps): reference at prompts 3, 26, 27, 31 (positions 35, 44, 27, 36, as on 2026-12-03);
+paged_batched at prompts 13, 20, 26, 27 (positions 4, 3, 44, 27). Prompts 13 and 20 split early
+(token 3 and 4) because at those steps one system scored two tokens exactly equal.
+
+All other GPU tests passed (13 passed, 2 failed in total): paged attention vs dense on CUDA for
+both backends, the batched-vs-reference CUDA mixed uneven batches in float16 and float32, KV
+sizing, last-token logits vs transformers.
+
+### Profile (`results/profile_attention/20261204T040008Z`; synthetic 128-token prompts)
+
+20 timed decode steps after 5 warm-up steps (contexts 133-150 tokens); counts are per step from
+20 more profiled steps.
+
+| | reference b1 | paged_batched b1 | reference b64 | paged_batched b64 |
+|---|---|---|---|---|
+| median step ms (p90) | 36.78 (37.53) | 40.29 (41.14) | 1126.56 (1153.55) | 52.45 (53.08) |
+| aten ops | 6,840 | 6,166 | 131,822 | 6,810 |
+| kernel launches | 1,719 | 1,552 | 29,510 | 1,628 |
+| CUDA synchronize calls | 87.0 | 15.1 | 161.6 | 89.5 |
+| CUDA memcpy calls | 226 | 36 | 2,159 | 181 |
+| peak memory above steady state | 2.4 MiB | 2.1 MiB | 19.7 MiB | 132.3 MiB |
+| KV in use | 2.06 MiB | 2.06 MiB | 129.94 MiB | 129.94 MiB |
+
+SDPA implementation dispatched: `aten::_scaled_dot_product_attention_math` for both backends at
+both sizes (no fused kernel). At b64 with paged_batched, two `bmm` and two elementwise kernels
+called 960 times each (= 2 x 24 layers x 20 steps, the pattern of the math attention; inferred
+from call counts, not labelled by the profiler) take ~314 of ~591 ms of recorded device time:
+attention is still about half of the GPU time. Syncs: at b1 the reference makes 72 more per step
+than paged_batched (87.0 vs 15.1), exactly its 3 `.tolist()` calls x 24 layers. At b64
+paged_batched still makes 89.5, about one more per extra sequence, which fits the sampler's
+per-request `.item()` (Part B, not changed); that attribution is inferred, not measured. Unexplained: at batch 1
+the profile shows paged_batched slower than reference (40.29 vs 36.78 ms) while the sweep's
+batch-1 decode steps are faster (median 30.88 vs 37.38 ms); the two differ in process, prompt
+lengths and engine instance; not investigated further.
+
+### Sweep (`results/m1_batch_sweep/20261204T040835Z` vs reference `20261203T221920Z`)
+
+Same 192 documents, waves, repeats (3) and settings; only the backend differs. Median [95% CI].
+
+| batch | output tok/s ref | output tok/s batched | TTFT ms ref | TTFT ms batched | decode tok/s per request ref | batched |
+|---|---|---|---|---|---|---|
+| 1 | 24.0 [23.9, 24.1] | 29.19 [29.15, 29.24] | 38.52 [38.34, 38.82] | 32.28 [32.13, 32.40] | 24.02 | 29.27 |
+| 4 | 44.92 [44.91, 45.08] | 91.01 [90.92, 91.25] | 85.59 [85.07, 85.81] | 34.42 [34.07, 34.99] | 12.88 | 28.85 |
+| 16 | 63.63 [63.59, 64.07] | 287.8 [287.0, 289.6] | 329.9 [313.3, 342.0] | 83.92 [83.16, 84.66] | 4.65 | 27.38 |
+| 64 | 73.34 [73.03, 73.44] | 748.8 [748.4, 751.5] | 1921 [1462, 1962] | 302.2 [252.3, 310.2] | 1.351 | 19.46 |
+
+- **Per-sequence decode cost** (least squares over all 45,003 decode-only steps in each
+  `steps.jsonl`): reference 25.2 ms + 12.72 ms per sequence; paged_batched 30.9 ms + 0.257 ms
+  per sequence. **Target (<= 1 ms) met.** Median decode step at 1/4/16/64 sequences: reference
+  37.38 / 76.35 / 228.31 / 834.57 ms; paged_batched 30.88 / 31.48 / 33.10 / 48.88 ms.
+- **Peak KV in use (raw bytes): identical** at every batch size: 2,752,512 / 7,471,104 /
+  25,952,256 / 94,961,664.
+- **Peak GPU memory allocated** (includes the 63,381-block pool in both): reference 12,869.0 /
+  12,877.4 / 12,879.1 / 12,881.8 MiB; paged_batched 12,869.1 / 12,889.0 / 12,898.5 / 12,997.6 MiB,
+  i.e. +0.1 / +11.6 / +19.4 / +115.8 MiB of temporary attention buffers.
+- **Against the other systems at batch 64** (runs `20261203T231034Z`, `20261203T235448Z`): HF
+  generate 919.7 output tok/s, vLLM 2,276.6; paged_batched 748.8.
+
+![P1E sweep](../figures/p1e_batch_sweep.png)
 
 ## Limitations
 
-- Temporary gather memory and wasted work grow with the spread of context lengths inside a
-  group (every sequence is padded to the longest). Indian-language contexts in P6 are longer;
-  the sweep and profile will show whether this matters.
-- SDPA with an explicit mask may not use a fused kernel on the T4; the profile records which
-  `aten::_scaled_dot_product_*` op ran.
+- Temporary memory grows with batch and context: +115.8 MiB at batch 64 with English contexts
+  (and 132.3 MiB above steady state in the profile). Every sequence in a group is padded to the
+  longest context; longer and more uneven Indian-language contexts in P6 will cost more.
+- SDPA runs its math implementation (explicit mask, GQA) and materialises the score matrix;
+  attention is still about half of the GPU time at batch 64.
+- The float16 bar (31/32) is not met by either backend; this is unchanged from before the phase.
 - Not done in this phase: sampler and metadata-copy optimisations (Part B), Triton, CUDA
   graphs, fused QKV, making `paged_batched` the default.
 
