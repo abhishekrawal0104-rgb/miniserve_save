@@ -87,3 +87,10 @@ file of a run folder for the dataset sentences.
    ids, so documents are consecutive sentences, which is recorded in run.json.
 10. **What does `gpu_run.py` do if there is no GPU?** It exits with an error. A GPU experiment
     never silently runs on CPU (golden rule 4).
+
+## M1 results (2026-12-03/04)
+
+The batch-size sweep against HF generate and vLLM on a T4 is written up in
+`docs/notes/m1-batch-sweep.md` (runs `20261203T221920Z`, `20261203T231034Z`,
+`20261203T235448Z` under `results/m1_batch_sweep/`), with the GPU equivalence results it
+depends on (`results/gpu_equivalence/20261203T190417Z` float32, `20261203T190240Z` float16).
