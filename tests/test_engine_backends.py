@@ -124,6 +124,9 @@ def test_run_json_records_requested_and_actual_backend(
     meta = _cli_run(tmp_path, tiny_llama_dir, backend)
     assert meta["attention_backend_requested"] == backend
     assert meta["attention_backend"] == actual
+    assert meta["attention_kernel_requested"] == "default"
+    # float32 on CPU-built tiny models: the table entry for the executed backend is recorded
+    assert meta["attention_validation"]["passed"] is True
 
 
 def test_run_refuses_when_the_executed_backend_is_not_the_requested_one(

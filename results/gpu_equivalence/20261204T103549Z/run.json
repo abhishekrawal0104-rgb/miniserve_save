@@ -1,0 +1,22 @@
+{
+  "run_id": "20261204T103549Z",
+  "experiment": "gpu_equivalence",
+  "status": "finished",
+  "seed": 0,
+  "dtype": "float32",
+  "attention_backend": "paged_batched",
+  "start_time": "2026-12-04T10:35:49.085795+00:00",
+  "end_time": "2026-12-04T10:35:50.064373+00:00",
+  "resumes": [],
+  "git_commit": "ae1347f209802aceae7efba54fb1fdce346b3b8c",
+  "git_dirty": false,
+  "git_error": "fatal: not a git repository (or any of the parent directories): .git",
+  "git_commit_source": "MINISERVE_COMMIT",
+  "python_version": "3.13.16",
+  "platform": "Linux-6.18.55+-x86_64-with-glibc2.39",
+  "torch_version": "2.11.0+cu130",
+  "cuda_version": "13.0",
+  "gpu_name": "Tesla T4",
+  "gpu_driver": "580.178.04",
+  "miniserve_version": "0.0.1"
+}

@@ -1,0 +1,46 @@
+-------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+                                                   Name    Self CPU %      Self CPU   CPU total %     CPU total  CPU time avg     Self CUDA   Self CUDA %    CUDA total  CUDA time avg    # of Calls  
+-------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+                                            phase:model         0.00%       0.000us         0.00%       0.000us       0.000us        1.111s       288.31%        1.111s      55.566ms            20  
+                                               aten::mm         4.67%      57.013ms         6.45%      78.698ms      40.566us     114.554ms        29.72%     114.554ms      59.048us          1940  
+                                           phase:sample         0.00%       0.000us         0.00%       0.000us       0.000us      96.729ms        25.09%      96.729ms       4.836ms            20  
+                                            aten::copy_         3.72%      45.409ms         9.47%     115.641ms      22.111us      88.347ms        22.92%      88.348ms      16.893us          5230  
+void at::native::elementwise_kernel<128, 4, at::nati...         0.00%       0.000us         0.00%       0.000us       0.000us      80.017ms        20.76%      80.017ms      55.567us          1440  
+turing_fp16_s1688gemm_fp16_128x64_sliced1x2_ldg8_f2f...         0.00%       0.000us         0.00%       0.000us       0.000us      74.242ms        19.26%      74.242ms      72.290us          1027  
+                     aten::_efficient_attention_forward         0.57%       6.905ms         1.42%      17.356ms      36.159us      69.753ms        18.10%      69.753ms     145.319us           480  
+fmha_cutlassF_f16_aligned_64x64_rf_sm75(PyTorchMemEf...         0.00%       0.000us         0.00%       0.000us       0.000us      69.753ms        18.10%      69.753ms     145.319us           480  
+                                     aten::_log_softmax         0.62%       7.563ms         1.01%      12.363ms      16.161us      37.846ms         9.82%      37.846ms      49.472us           765  
+void at::native::(anonymous namespace)::cunn_SoftMax...         0.00%       0.000us         0.00%       0.000us       0.000us      37.846ms         9.82%      37.846ms      49.472us           765  
+turing_fp16_s1688gemm_fp16_256x64_ldg8_f2f_stages_32...         0.00%       0.000us         0.00%       0.000us       0.000us      25.339ms         6.57%      25.339ms      39.103us           648  
+void at::native::vectorized_gather_kernel<16, long>(...         0.00%       0.000us         0.00%       0.000us       0.000us      16.898ms         4.38%      16.898ms      11.448us          1476  
+                                            aten::index         2.25%      27.487ms         3.64%      44.411ms      29.608us      16.864ms         4.38%      16.889ms      11.259us          1500  
+void cutlass::Kernel2<cutlass_75_wmma_tensorop_f16_s...         0.00%       0.000us         0.00%       0.000us       0.000us      16.585ms         4.30%      16.585ms      24.643us           673  
+                                            aten::addmm         3.90%      47.551ms         5.36%      65.476ms      45.470us      13.232ms         3.43%      13.232ms       9.189us          1440  
+                                              aten::mul         3.95%      48.233ms         6.29%      76.732ms      17.439us      11.465ms         2.97%      11.465ms       2.606us          4400  
+void at::native::elementwise_kernel<128, 4, at::nati...         0.00%       0.000us         0.00%       0.000us       0.000us       7.782ms         2.02%       7.782ms       2.683us          2900  
+                                 aten::_index_put_impl_         1.66%      20.287ms         3.02%      36.907ms      25.630us       7.424ms         1.93%       7.424ms       5.155us          1440  
+void at::native::index_elementwise_kernel<128, 4, at...         0.00%       0.000us         0.00%       0.000us       0.000us       7.424ms         1.93%       7.424ms       5.155us          1440  
+void at::native::unrolled_elementwise_kernel<at::nat...         0.00%       0.000us         0.00%       0.000us       0.000us       6.146ms         1.59%       6.146ms       3.482us          1765  
+void cutlass::Kernel2<cutlass_75_wmma_tensorop_f16_s...         0.00%       0.000us         0.00%       0.000us       0.000us       5.417ms         1.41%       5.417ms       5.643us           960  
+                                             aten::mean         1.33%      16.261ms         1.93%      23.601ms      24.082us       5.214ms         1.35%       5.219ms       5.326us           980  
+void at::native::reduce_kernel<512, 1, at::native::R...         0.00%       0.000us         0.00%       0.000us       0.000us       5.214ms         1.35%       5.214ms       5.320us           980  
+                                              aten::add         2.66%      32.491ms         4.24%      51.711ms      17.353us       4.528ms         1.17%       4.528ms       1.520us          2980  
+void at::native::vectorized_elementwise_kernel<4, at...         0.00%       0.000us         0.00%       0.000us       0.000us       3.255ms         0.84%       3.255ms       1.695us          1920  
+                                              aten::cat         1.09%      13.323ms         1.68%      20.515ms      20.515us       2.794ms         0.72%       2.794ms       2.794us          1000  
+void cublasLt::splitKreduce_kernel<32, 16, int, __ha...         0.00%       0.000us         0.00%       0.000us       0.000us       2.789ms         0.72%       2.789ms       2.641us          1056  
+void at::native::(anonymous namespace)::CatArrayBatc...         0.00%       0.000us         0.00%       0.000us       0.000us       2.751ms         0.71%       2.751ms       2.865us           960  
+void cublasLt::splitKreduce_kernel<32, 16, int, __ha...         0.00%       0.000us         0.00%       0.000us       0.000us       2.369ms         0.61%       2.369ms       3.949us           600  
+                                              aten::neg         0.86%      10.487ms         1.40%      17.049ms      17.760us       2.312ms         0.60%       2.312ms       2.409us           960  
+void at::native::elementwise_kernel<128, 4, at::nati...         0.00%       0.000us         0.00%       0.000us       0.000us       2.312ms         0.60%       2.312ms       2.409us           960  
+void at::native::elementwise_kernel<128, 2, at::nati...         0.00%       0.000us         0.00%       0.000us       0.000us       2.105ms         0.55%       2.105ms       2.105us          1000  
+                                            aten::fill_         0.71%       8.648ms         1.57%      19.198ms      12.630us       2.086ms         0.54%       2.086ms       1.373us          1520  
+void at::native::vectorized_elementwise_kernel<4, at...         0.00%       0.000us         0.00%       0.000us       0.000us       2.039ms         0.53%       2.039ms       1.416us          1440  
+                                            aten::where         0.86%      10.499ms         3.44%      41.949ms      41.949us       1.616ms         0.42%       3.912ms       3.912us          1000  
+void at::native::elementwise_kernel<128, 4, at::nati...         0.00%       0.000us         0.00%       0.000us       0.000us       1.616ms         0.42%       1.616ms       3.366us           480  
+void at::native::vectorized_elementwise_kernel<4, at...         0.00%       0.000us         0.00%       0.000us       0.000us       1.579ms         0.41%       1.579ms       3.289us           480  
+void at::native::vectorized_elementwise_kernel<4, at...         0.00%       0.000us         0.00%       0.000us       0.000us       1.514ms         0.39%       1.514ms       1.484us          1020  
+                                              aten::pow         1.17%      14.287ms         1.84%      22.424ms      22.882us       1.466ms         0.38%       1.466ms       1.496us           980  
+void at::native::vectorized_elementwise_kernel<4, at...         0.00%       0.000us         0.00%       0.000us       0.000us       1.466ms         0.38%       1.466ms       1.496us           980  
+-------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+Self CPU time total: 1.221s
+Self CUDA time total: 385.458ms

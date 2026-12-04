@@ -50,13 +50,15 @@ def test_paged_attention_matches_dense_on_cuda_fp16(backend_cls) -> None:
     torch.testing.assert_close(got, expected, rtol=0, atol=5e-3)
 
 
+@pytest.mark.parametrize("kernel", ["default", "efficient"])
 @pytest.mark.parametrize("dtype", [torch.float16, torch.float32])
-def test_batched_matches_reference_on_cuda_for_uneven_batches(dtype: torch.dtype) -> None:
+def test_batched_matches_reference_on_cuda_for_uneven_batches(dtype: torch.dtype,
+                                                              kernel: str) -> None:
     """Mixed steps on CUDA (two prefill chunks among decodes, contexts 1..90 tokens)."""
-    compare_backends_on(device="cuda", dtype=dtype)
+    compare_backends_on(device="cuda", dtype=dtype, kernel=kernel)
 
 
-def compare_backends_on(*, device: str, dtype: torch.dtype) -> None:
+def compare_backends_on(*, device: str, dtype: torch.dtype, kernel: str = "default") -> None:
     d, n_heads, n_kv, block_size = 64, 14, 2, 16  # Qwen2.5-0.5B's head layout
     lengths = {"a": 90, "b": 1, "c": 37, "d": 16, "e": 63}
     steps = [[("a", 40), ("b", 1), ("c", 37)], [("a", 50), ("b", 0), ("d", 16), ("e", 30)],
@@ -72,7 +74,7 @@ def compare_backends_on(*, device: str, dtype: torch.dtype) -> None:
     bm = BlockManager(num_blocks, block_size)
     args = replace(_args(n_heads, n_kv), head_dim=d, hidden_size=n_heads * d)
     caches = [CacheEngine(args, num_blocks, block_size, dtype, device) for _ in range(2)]
-    ref, bat = PagedReferenceBackend(caches[0]), PagedBatchedBackend(caches[1])
+    ref, bat = PagedReferenceBackend(caches[0]), PagedBatchedBackend(caches[1], kernel=kernel)
     done = dict.fromkeys(total, 0)
     tol = 1e-5 if dtype == torch.float32 else 2e-3
     for step in steps:

@@ -44,7 +44,10 @@ CONFIG = REPO / "configs" / "models" / "qwen2.5-0.5b-instruct.yaml"
 NEW_TOKENS = 64
 MIN_IDENTICAL = 0.95
 KV_BUDGET_BYTES = 512 * 2**20
-BACKENDS = ["reference", "paged_batched"]
+# test variant -> (engine.attention_backend, engine.attention_kernel)
+VARIANTS = {"reference": ("reference", "default"), "paged_batched": ("paged_batched", "default"),
+            "paged_batched_efficient": ("paged_batched", "efficient")}
+BACKENDS = list(VARIANTS)
 MAX_BACKEND_LOGIT_DIFF = 1e-3  # float32, paged_batched vs reference (approved 2026-12-04)
 TOPICS = [
     "the water cycle", "how vaccines work", "the history of the printing press",
@@ -130,8 +133,10 @@ def _engine_generate(dtype: str, backend: str, prompts: list[list[int]], max_num
     from miniserve.engine import LLMEngine
 
     spec = yaml.safe_load(CONFIG.read_text(encoding="utf-8"))
+    attention_backend, attention_kernel = VARIANTS[backend]
     cfg = EngineConfig(model=spec["hf_id"], revision=spec["revision"], dtype=dtype,
-                       device="cuda", kv_budget_bytes=KV_BUDGET_BYTES, attention_backend=backend,
+                       device="cuda", kv_budget_bytes=KV_BUDGET_BYTES,
+                       attention_backend=attention_backend, attention_kernel=attention_kernel,
                        scheduler=SchedulerConfig(max_num_seqs=max_num_seqs))
     engine = LLMEngine.from_config(cfg)
     recorded: dict[str, list[torch.Tensor]] = defaultdict(list)
@@ -273,11 +278,11 @@ def compare_backends(ref: Generation, bat: Generation) -> dict:
     }
 
 
-def _write_backend_comparison(gens: dict[str, Generation]) -> dict:
-    report = compare_backends(gens["reference"], gens["paged_batched"])
-    path = gens["paged_batched"].report_dir / "backend_comparison.json"
+def _write_backend_comparison(gens: dict[str, Generation], variant: str) -> dict:
+    report = compare_backends(gens["reference"], gens[variant])
+    path = gens[variant].report_dir / "backend_comparison.json"
     path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-    print(f"\n{report['dtype']} paged_batched vs reference: identical sequences "
+    print(f"\n{report['dtype']} {variant} vs reference: identical sequences "
           f"{report['identical_sequences']}/{len(PROMPTS)}, max |logit diff| "
           f"{report['max_abs_logit_diff']:.4g}, RMS {report['rms_logit_diff']:.4g}; {path}")
     return report
@@ -303,16 +308,18 @@ def test_engine_matches_hf_greedy_fp32(fp32: dict[str, Generation], backend: str
     check_against_hf(fp32[backend])
 
 
-def test_batched_logits_match_reference_fp32(fp32: dict[str, Generation]) -> None:
-    report = _write_backend_comparison(fp32)
-    assert fp32["paged_batched"].attention_backend == "paged_batched"
+@pytest.mark.parametrize("variant", ["paged_batched", "paged_batched_efficient"])
+def test_batched_logits_match_reference_fp32(fp32: dict[str, Generation], variant: str) -> None:
+    report = _write_backend_comparison(fp32, variant)
+    assert fp32[variant].attention_backend == variant
     assert report["max_abs_logit_diff"] <= MAX_BACKEND_LOGIT_DIFF, report["max_abs_logit_diff"]
 
 
-def test_batched_vs_reference_fp16_is_recorded(fp16: dict[str, Generation]) -> None:
+@pytest.mark.parametrize("variant", ["paged_batched", "paged_batched_efficient"])
+def test_batched_vs_reference_fp16_is_recorded(fp16: dict[str, Generation], variant: str) -> None:
     """Diagnostic only: float16 differences between the backends are written, not asserted."""
-    report = _write_backend_comparison(fp16)
-    assert fp16["paged_batched"].attention_backend == "paged_batched"
+    report = _write_backend_comparison(fp16, variant)
+    assert fp16[variant].attention_backend == variant
     assert math.isfinite(report["max_abs_logit_diff"])
 
 

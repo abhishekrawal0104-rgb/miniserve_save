@@ -74,7 +74,10 @@ class LLMEngine:
         self.clock = clock or RealClock()
         self.step_trace = step_trace
         self.cache = CacheEngine(model.args, num_blocks, config.block_size, dtype, config.device)
-        self.backend = _BACKENDS[config.attention_backend](self.cache)
+        if config.attention_backend == "paged_batched":
+            self.backend = PagedBatchedBackend(self.cache, kernel=config.attention_kernel)
+        else:
+            self.backend = _BACKENDS[config.attention_backend](self.cache)
         model.set_attention_backend(self.backend)
         self.block_manager = BlockManager(
             num_blocks, config.block_size, config.scheduler.watermark

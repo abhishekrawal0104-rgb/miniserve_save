@@ -1,0 +1,46 @@
+-------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+                                                   Name    Self CPU %      Self CPU   CPU total %     CPU total  CPU time avg     Self CUDA   Self CUDA %    CUDA total  CUDA time avg    # of Calls  
+-------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+                                            phase:model         0.00%       0.000us         0.00%       0.000us       0.000us        1.060s       633.57%        1.060s      53.013ms            20  
+                                               aten::mm         4.90%      52.403ms         6.51%      69.609ms      35.881us      91.708ms        54.80%      91.708ms      47.272us          1940  
+void gemv2T_kernel_val<int, int, __half, __half, __h...         0.00%       0.000us         0.00%       0.000us       0.000us      46.213ms        27.61%      46.213ms      32.092us          1440  
+std::enable_if<true, void>::type internal::gemvx::ke...         0.00%       0.000us         0.00%       0.000us       0.000us      26.735ms        15.98%      26.735ms       1.337ms            20  
+std::enable_if<!(false), void>::type internal::gemvx...         0.00%       0.000us         0.00%       0.000us       0.000us      18.760ms        11.21%      18.760ms      39.084us           480  
+                                            aten::addmm         3.84%      41.063ms         4.96%      53.035ms      36.830us      10.506ms         6.28%      10.506ms       7.296us          1440  
+void gemv2T_kernel_val<int, int, __half, __half, __h...         0.00%       0.000us         0.00%       0.000us       0.000us      10.506ms         6.28%      10.506ms       7.296us          1440  
+                     aten::_efficient_attention_forward         0.68%       7.286ms         1.67%      17.905ms      37.303us      10.187ms         6.09%      10.187ms      21.224us           480  
+fmha_cutlassF_f16_aligned_64x64_rf_sm75(PyTorchMemEf...         0.00%       0.000us         0.00%       0.000us       0.000us      10.187ms         6.09%      10.187ms      21.224us           480  
+                                              aten::mul         4.39%      46.973ms         7.09%      75.849ms      17.238us       9.725ms         5.81%       9.725ms       2.210us          4400  
+                                            aten::copy_         3.01%      32.232ms         8.56%      91.583ms      24.409us       9.711ms         5.80%       9.714ms       2.589us          3752  
+                                 aten::_index_put_impl_         1.88%      20.115ms         3.37%      36.056ms      25.039us       5.520ms         3.30%       5.520ms       3.834us          1440  
+void at::native::index_elementwise_kernel<128, 4, at...         0.00%       0.000us         0.00%       0.000us       0.000us       5.520ms         3.30%       5.520ms       3.834us          1440  
+                                            aten::index         2.48%      26.564ms         4.08%      43.660ms      29.107us       5.193ms         3.10%       5.193ms       3.462us          1500  
+                                              aten::add         3.05%      32.593ms         4.87%      52.068ms      17.472us       5.009ms         2.99%       5.009ms       1.681us          2980  
+                                             aten::mean         1.50%      16.045ms         2.12%      22.715ms      23.179us       4.875ms         2.91%       4.875ms       4.975us           980  
+void at::native::reduce_kernel<512, 1, at::native::R...         0.00%       0.000us         0.00%       0.000us       0.000us       4.875ms         2.91%       4.875ms       4.975us           980  
+void at::native::elementwise_kernel<128, 4, at::nati...         0.00%       0.000us         0.00%       0.000us       0.000us       4.556ms         2.72%       4.556ms       2.373us          1920  
+                                           phase:sample         0.00%       0.000us         0.00%       0.000us       0.000us       4.360ms         2.61%       4.360ms     218.001us            20  
+void at::native::unrolled_elementwise_kernel<at::nat...         0.00%       0.000us         0.00%       0.000us       0.000us       3.591ms         2.15%       3.591ms       3.521us          1020  
+void at::native::vectorized_elementwise_kernel<4, at...         0.00%       0.000us         0.00%       0.000us       0.000us       3.530ms         2.11%       3.530ms       1.838us          1920  
+void at::native::elementwise_kernel<128, 4, at::nati...         0.00%       0.000us         0.00%       0.000us       0.000us       3.509ms         2.10%       3.509ms       3.656us           960  
+void at::native::index_elementwise_kernel<128, 4, at...         0.00%       0.000us         0.00%       0.000us       0.000us       3.132ms         1.87%       3.132ms       6.263us           500  
+void at::native::vectorized_elementwise_kernel<4, at...         0.00%       0.000us         0.00%       0.000us       0.000us       3.062ms         1.83%       3.062ms       2.097us          1460  
+                                              aten::cat         1.21%      12.999ms         1.90%      20.359ms      20.359us       2.677ms         1.60%       2.677ms       2.677us          1000  
+void at::native::(anonymous namespace)::CatArrayBatc...         0.00%       0.000us         0.00%       0.000us       0.000us       2.630ms         1.57%       2.630ms       2.739us           960  
+                                              aten::neg         1.01%      10.808ms         1.66%      17.713ms      18.451us       2.263ms         1.35%       2.263ms       2.358us           960  
+void at::native::elementwise_kernel<128, 4, at::nati...         0.00%       0.000us         0.00%       0.000us       0.000us       2.263ms         1.35%       2.263ms       2.358us           960  
+void at::native::elementwise_kernel<128, 2, at::nati...         0.00%       0.000us         0.00%       0.000us       0.000us       2.108ms         1.26%       2.108ms       2.108us          1000  
+void at::native::vectorized_gather_kernel<16, long>(...         0.00%       0.000us         0.00%       0.000us       0.000us       2.062ms         1.23%       2.062ms       2.148us           960  
+                                            aten::fill_         0.78%       8.314ms         1.75%      18.691ms      12.698us       1.977ms         1.18%       1.977ms       1.343us          1472  
+void at::native::vectorized_elementwise_kernel<4, at...         0.00%       0.000us         0.00%       0.000us       0.000us       1.925ms         1.15%       1.925ms       1.383us          1392  
+void at::native::vectorized_elementwise_kernel<4, at...         0.00%       0.000us         0.00%       0.000us       0.000us       1.767ms         1.06%       1.767ms       1.732us          1020  
+void at::native::vectorized_elementwise_kernel<4, at...         0.00%       0.000us         0.00%       0.000us       0.000us       1.710ms         1.02%       1.710ms       1.745us           980  
+                                              aten::pow         1.38%      14.787ms         2.23%      23.843ms      24.329us       1.708ms         1.02%       1.708ms       1.743us           980  
+                                            aten::rsqrt         0.82%       8.748ms         1.39%      14.920ms      15.224us       1.616ms         0.97%       1.616ms       1.649us           980  
+void at::native::vectorized_elementwise_kernel<4, at...         0.00%       0.000us         0.00%       0.000us       0.000us       1.616ms         0.97%       1.616ms       1.649us           980  
+void at::native::vectorized_elementwise_kernel<4, at...         0.00%       0.000us         0.00%       0.000us       0.000us       1.448ms         0.87%       1.448ms       1.477us           980  
+                                             aten::silu         0.59%       6.285ms         0.97%      10.339ms      21.539us       1.312ms         0.78%       1.312ms       2.733us           480  
+void at::native::vectorized_elementwise_kernel<4, at...         0.00%       0.000us         0.00%       0.000us       0.000us       1.312ms         0.78%       1.312ms       2.733us           480  
+-------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+Self CPU time total: 1.070s
+Self CUDA time total: 167.348ms

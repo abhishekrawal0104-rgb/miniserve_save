@@ -387,3 +387,15 @@ def test_batched_sweep_config_differs_from_the_baseline_only_in_backend() -> Non
     assert replace(new.engine, attention_backend="reference") == base.engine
     assert (new.name, new.data, new.workload, new.system) == (
         base.name, base.data, base.workload, base.system)
+
+
+def test_efficient_sweep_config_differs_from_the_batched_one_only_in_kernel() -> None:
+    from dataclasses import replace
+
+    exp = REPO_ROOT / "configs" / "experiments"
+    bat = load_yaml(exp / "m1_batch_sweep_batched.yaml", ExperimentConfig)
+    eff = load_yaml(exp / "m1_batch_sweep_batched_efficient.yaml", ExperimentConfig)
+    assert eff.engine.attention_kernel == "efficient" and bat.engine.attention_kernel == "default"
+    assert replace(eff.engine, attention_kernel="default") == bat.engine
+    assert (eff.name, eff.data, eff.workload, eff.system) == (
+        bat.name, bat.data, bat.workload, bat.system)

@@ -25,6 +25,7 @@ T = TypeVar("T")
 
 Dtype = Literal["float32", "float16", "bfloat16"]
 AttentionBackendName = Literal["reference", "paged_batched", "triton"]
+AttentionKernel = Literal["default", "efficient"]  # paged_batched only: SDPA kernel choice
 PolicyName = Literal["fcfs", "sjf_tokens", "vtc_token", "cf_vtc"]  # ARCHITECTURE §6.4
 PreemptionMode = Literal["recompute"]  # swap is out of scope (ARCHITECTURE §6.1)
 QuantMethod = Literal["none", "int8", "int4_library"]  # ARCHITECTURE §7.3
@@ -113,6 +114,9 @@ class EngineConfig:
     kv_fraction: float = 0.9  # share of free GPU memory given to the KV pool (§5.3)
     kv_budget_bytes: int | None = None  # explicit KV budget for capacity experiments (§5.3)
     attention_backend: AttentionBackendName = "reference"
+    # "default": PyTorch picks the SDPA kernel; "efficient": force the memory-efficient kernel
+    # (K/V expanded to the query heads; CUDA only, an error elsewhere). paged_batched only.
+    attention_kernel: AttentionKernel = "default"
     seed: int = 0
     max_model_len: int | None = None
     scheduler: SchedulerConfig = field(default_factory=SchedulerConfig)
@@ -126,6 +130,10 @@ class EngineConfig:
         _require(bool(self.model), f"{prefix}model", "must be a non-empty string")
         _check_literal(self.dtype, Dtype, f"{prefix}dtype")
         _check_literal(self.attention_backend, AttentionBackendName, f"{prefix}attention_backend")
+        _check_literal(self.attention_kernel, AttentionKernel, f"{prefix}attention_kernel")
+        _require(self.attention_kernel == "default" or self.attention_backend == "paged_batched",
+                 f"{prefix}attention_kernel",
+                 "only attention_backend 'paged_batched' has a kernel choice")
         _require(
             self.device == "cpu" or self.device == "cuda" or self.device.startswith("cuda:"),
             f"{prefix}device",

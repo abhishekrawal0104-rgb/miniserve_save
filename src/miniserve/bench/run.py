@@ -16,6 +16,7 @@ from pathlib import Path
 
 import yaml
 
+from miniserve.attention.validation import validation_status
 from miniserve.bench.data import ENGLISH, SOURCES, load_parallel
 from miniserve.bench.experiment import ExperimentConfig
 from miniserve.bench.offline import run_offline, run_timed_offline, warm_up, write_summary
@@ -57,20 +58,32 @@ def _build_system(cfg: ExperimentConfig):
     return LLMEngine.from_config(cfg.engine)
 
 
-# engine.attention_backend (config) -> the backend name the engine must report when it runs
-EXPECTED_BACKEND = {"reference": "paged_reference", "paged_batched": "paged_batched"}
+def expected_backend(backend: str, kernel: str) -> str | None:
+    """The name an engine must report for engine.attention_backend / attention_kernel."""
+    if backend == "reference":
+        return "paged_reference"
+    if backend == "paged_batched":
+        return "paged_batched" if kernel == "default" else f"paged_batched_{kernel}"
+    return None
 
 
 def _system_meta(system, cfg: ExperimentConfig) -> dict:
     if isinstance(system, LLMEngine):  # what actually runs, not what was asked
         requested = cfg.engine.attention_backend
-        if system.attention_backend != EXPECTED_BACKEND.get(requested):
+        if system.attention_backend != expected_backend(requested, cfg.engine.attention_kernel):
             raise RuntimeError(
                 f"attention backend requested {requested!r} but the engine runs "
                 f"{system.attention_backend!r}; refusing to record a mislabelled run"
             )
+        passed, status = validation_status(system.attention_backend, cfg.engine.dtype)
+        if not passed:
+            logger.warning("attention backend %s in %s has not passed its GPU gate: %s",
+                           system.attention_backend, cfg.engine.dtype, status)
         return {"attention_backend": system.attention_backend,
-                "attention_backend_requested": requested, "num_blocks": system.num_blocks}
+                "attention_backend_requested": requested,
+                "attention_validation": {"passed": passed, "status": status},
+                "attention_kernel_requested": cfg.engine.attention_kernel,
+                "num_blocks": system.num_blocks}
     return system.meta()
 
 

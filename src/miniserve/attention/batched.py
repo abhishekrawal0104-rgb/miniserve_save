@@ -24,6 +24,11 @@ keeps key 0 visible, so no row is fully masked (which would give NaN).
 
 Temporary memory per layer and group: the gathered K and V, ``2 * G * L * Hkv * D`` elements,
 plus the mask; the persistent KV cache is not touched.
+
+Kernel choice (``engine.attention_kernel``): ``default`` lets PyTorch pick (on a T4 with a mask
+and grouped-query heads only the math kernel qualifies). ``efficient`` expands K/V to the query
+heads (``G * L * Hq * D`` elements each) and forces the memory-efficient fused kernel, which
+needs equal head counts; where that kernel cannot run, forward raises instead of falling back.
 """
 
 from __future__ import annotations
@@ -33,9 +38,13 @@ from itertools import accumulate
 
 import torch
 import torch.nn.functional as F
+from torch.nn.attention import SDPBackend, sdpa_kernel
 
 from miniserve.attention.base import AttentionMetadata, HostLayout
 from miniserve.kv_cache.cache_engine import CacheEngine
+
+# engine.attention_kernel -> the SDPA kernel forced for it ("default" forces nothing)
+FORCED_KERNELS = {"efficient": SDPBackend.EFFICIENT_ATTENTION}
 
 
 @dataclass(frozen=True)
@@ -100,10 +109,12 @@ def build_step_plan(host: HostLayout, block_size: int, device: torch.device) -> 
 
 
 class PagedBatchedBackend:
-    name = "paged_batched"
-
-    def __init__(self, cache: CacheEngine) -> None:
+    def __init__(self, cache: CacheEngine, kernel: str = "default") -> None:
+        if kernel != "default" and kernel not in FORCED_KERNELS:
+            raise ValueError(f"unknown attention kernel {kernel!r}")
         self.cache = cache
+        self.kernel = kernel
+        self.name = "paged_batched" if kernel == "default" else f"paged_batched_{kernel}"
 
     def forward(
         self,
@@ -134,11 +145,25 @@ class PagedBatchedBackend:
             ks = flat_k[g.slots].to(q.dtype).transpose(1, 2)  # [G, Hkv, L, D]
             vs = flat_v[g.slots].to(q.dtype).transpose(1, 2)
             qs = q[g.rows].transpose(1, 2)  # [G, Hq, Q, D]
-            o = F.scaled_dot_product_attention(qs, ks, vs, attn_mask=g.mask, scale=scale,
-                                               enable_gqa=True)
+            o = self._attend(qs, ks, vs, g.mask, scale)
             o = o.transpose(1, 2).reshape(-1, n_heads, head_dim)  # [G * Q, Hq, D]
             if g.all_valid:
                 out[g.valid_rows] = o
             else:
                 out[g.valid_rows] = o[g.valid_idx]
         return out
+
+    def _attend(self, q, k, v, mask, scale):
+        if self.kernel == "default":
+            return F.scaled_dot_product_attention(q, k, v, attn_mask=mask, scale=scale,
+                                                  enable_gqa=True)
+        group = q.shape[1] // k.shape[1]  # the fused kernels need as many K/V heads as Q heads
+        k, v = k.repeat_interleave(group, dim=1), v.repeat_interleave(group, dim=1)
+        try:
+            with sdpa_kernel([FORCED_KERNELS[self.kernel]]):
+                return F.scaled_dot_product_attention(q, k, v, attn_mask=mask, scale=scale)
+        except RuntimeError as exc:
+            raise RuntimeError(
+                f"attention_kernel {self.kernel!r} is not available here ({q.device}, "
+                f"{q.dtype}); no fallback is used: {str(exc).splitlines()[0]}"
+            ) from exc
