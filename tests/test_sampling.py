@@ -85,3 +85,97 @@ def test_release_drops_generator_state() -> None:
     assert "a" in sampler._generators
     sampler.release("a")
     assert "a" not in sampler._generators
+
+
+# ------------------------------------------------------------------ batched sampler (Part B)
+
+
+def _per_row(logits: torch.Tensor, reqs) -> dict:
+    """The original one-row-at-a-time semantics, as the oracle."""
+    out = {}
+    for i, r in enumerate(reqs):
+        if r.forced_output_ids is not None:
+            tok = r.forced_output_ids[len(r.output_ids)]
+            out[r.request_id] = (tok, torch.log_softmax(logits[i].float(), -1)[tok].item())
+        elif r.sampling.greedy:
+            out[r.request_id] = (int(logits[i].argmax()), None)
+    return out
+
+
+def _mixed_batch(n: int = 9, vocab: int = 40):
+    g = torch.Generator().manual_seed(3)
+    logits = torch.randn(n, vocab, generator=g) * 4
+    logits[2, 5] = logits[2, 7] = logits[2].max() + 1  # exact tie: the first index must win
+    reqs = []
+    for i in range(n):
+        if i % 3 == 0:
+            r = _req(f"f{i}", forced=list(range(i, i + 4)))  # max_new_tokens is 4
+            r.output_ids.extend(range(i % 4))  # forced requests at different positions
+        elif i % 3 == 1:
+            r = _req(f"g{i}")
+        else:
+            r = _req(f"t{i}", sampling=SamplingParams(temperature=0.0))
+        reqs.append(r)
+    return logits, reqs
+
+
+def test_mixed_batch_equals_the_per_row_semantics() -> None:
+    logits, reqs = _mixed_batch()
+    got = Sampler().sample(logits, reqs)
+    want = _per_row(logits, reqs)
+    assert got.keys() == want.keys()
+    for rid, (tok, lp) in want.items():
+        assert got[rid][0] == tok
+        if lp is None:
+            assert got[rid][1] is None
+        else:
+            assert got[rid][1] == pytest.approx(lp, abs=1e-6)
+    assert got["t2"][0] == 5  # exact tie resolved to the lower index, as torch.argmax does
+
+
+def test_each_row_is_independent_of_the_rest_of_the_batch() -> None:
+    logits, reqs = _mixed_batch()
+    batch = Sampler().sample(logits, reqs)
+    for i, r in enumerate(reqs):
+        alone = Sampler().sample(logits[i : i + 1], [r])[r.request_id]
+        assert alone[0] == batch[r.request_id][0]
+        if alone[1] is not None:
+            assert alone[1] == pytest.approx(batch[r.request_id][1], abs=1e-6)
+
+
+def test_sampled_rows_keep_their_seeded_streams_in_a_mixed_batch() -> None:
+    logits = torch.zeros(3, 50)
+    reqs = [_req("f", forced=[4]), _req("s", sampling=SamplingParams(temperature=1.0, seed=7)),
+            _req("g")]
+    mixed = Sampler().sample(logits, reqs)["s"][0]
+    alone = Sampler().sample(logits[1:2], [_req("s", SamplingParams(temperature=1.0, seed=7))])
+    assert mixed == alone["s"][0]
+
+
+def test_host_transfers_do_not_grow_with_the_batch(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Each .item()/.tolist() waits for the device; a step must need at most two of them
+    (one for greedy ids, one for forced log-probs), however many requests it holds."""
+    calls = 0
+    real_item, real_tolist = torch.Tensor.item, torch.Tensor.tolist
+
+    def counting(real):
+        def f(self, *a, **k):
+            nonlocal calls
+            calls += 1
+            return real(self, *a, **k)
+        return f
+
+    monkeypatch.setattr(torch.Tensor, "item", counting(real_item))
+    monkeypatch.setattr(torch.Tensor, "tolist", counting(real_tolist))
+    for n in (3, 30):
+        logits, reqs = _mixed_batch(n=n)
+        calls = 0
+        Sampler().sample(logits, reqs)
+        assert calls <= 2, f"{calls} host transfers for {n} requests"
+
+
+def test_all_forced_batch_skips_the_greedy_argmax() -> None:
+    logits = torch.randn(4, 10)
+    reqs = [_req(f"f{i}", forced=[i, 1]) for i in range(4)]
+    got = Sampler().sample(logits, reqs)
+    assert [got[f"f{i}"][0] for i in range(4)] == [0, 1, 2, 3]

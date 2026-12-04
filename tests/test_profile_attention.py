@@ -54,3 +54,19 @@ def test_counts_by_phase_attributes_cuda_calls_to_the_nearest_phase() -> None:
     assert got["sample"] == {"syncs": 1.0, "memcpys": 0.5, "launches": 0.0}
     assert got["model"] == {"syncs": 0.0, "memcpys": 0.0, "launches": 0.5}
     assert got["other"]["syncs"] == 0.5
+
+
+def test_legacy_sampler_reproduces_the_current_results() -> None:
+    """The A/B baseline must compute the same tokens and log-probs as the shipped sampler."""
+    from miniserve.sampling import Sampler
+    from tests.test_sampling import _mixed_batch
+
+    logits, reqs = _mixed_batch()
+    current = Sampler()
+    new, old = current.sample(logits, reqs), pa.LegacySampler(current).sample(logits, reqs)
+    assert new.keys() == old.keys()
+    for rid in new:
+        assert new[rid][0] == old[rid][0]
+        assert (new[rid][1] is None) == (old[rid][1] is None)
+        if new[rid][1] is not None:
+            assert abs(new[rid][1] - old[rid][1]) <= 1e-6

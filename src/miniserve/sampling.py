@@ -43,27 +43,38 @@ class Sampler:
         self._generators: dict[str, torch.Generator] = {}
 
     def sample(self, logits: torch.Tensor, requests: list[Request]) -> dict[str, SampleResult]:
-        """One next token per row of ``logits`` [N, vocab]; row i belongs to requests[i]."""
+        """One next token per row of ``logits`` [N, vocab]; row i belongs to requests[i].
+
+        Rows are handled by kind, each kind in one batched op with one copy to the host (each
+        copy waits for the device): greedy rows -> one argmax; forced rows -> one log_softmax
+        and gather. Sampled rows keep their own seeded generator, one row at a time. Results
+        equal the row-by-row computation (``tests/test_sampling.py``).
+        """
         if logits.shape[0] != len(requests):
             raise ValueError("one logits row per request is required")
         results: dict[str, SampleResult] = {}
-        greedy_ids = logits.argmax(dim=-1).tolist()
+        forced = [i for i, r in enumerate(requests) if r.forced_output_ids is not None]
+        greedy = [i for i, r in enumerate(requests)
+                  if r.forced_output_ids is None and r.sampling.greedy]
+        if greedy:
+            ids = _rows(logits, greedy).argmax(dim=-1).tolist()
+            for i, token in zip(greedy, ids, strict=True):
+                results[requests[i].request_id] = (token, None)
+        if forced:
+            tokens = [requests[i].forced_output_ids[len(requests[i].output_ids)]  # type: ignore[index]
+                      for i in forced]
+            index = torch.tensor(tokens, device=logits.device)[:, None]
+            logprobs = torch.log_softmax(_rows(logits, forced).float(), dim=-1)
+            for i, token, lp in zip(forced, tokens, logprobs.gather(1, index)[:, 0].tolist(),
+                                    strict=True):
+                results[requests[i].request_id] = (token, lp)
         for i, req in enumerate(requests):
-            if req.forced_output_ids is not None:
-                results[req.request_id] = self._forced(logits[i], req)
-            elif req.sampling.greedy:
-                results[req.request_id] = (greedy_ids[i], None)
-            else:
+            if req.request_id not in results:
                 results[req.request_id] = (self._sample_one(logits[i], req), None)
-        return results
+        return {r.request_id: results[r.request_id] for r in requests}
 
     def release(self, request_id: str) -> None:
         self._generators.pop(request_id, None)
-
-    def _forced(self, row: torch.Tensor, req: Request) -> SampleResult:
-        token = req.forced_output_ids[len(req.output_ids)]  # type: ignore[index]
-        logprob = torch.log_softmax(row.float(), dim=-1)[token].item()
-        return token, logprob
 
     def _sample_one(self, row: torch.Tensor, req: Request) -> int:
         params = req.sampling
@@ -82,6 +93,13 @@ class Sampler:
                 gen.seed()
             self._generators[req.request_id] = gen
         return gen
+
+
+def _rows(logits: torch.Tensor, rows: list[int]) -> torch.Tensor:
+    """``logits[rows]`` without an index copy when every row is selected."""
+    if len(rows) == logits.shape[0]:
+        return logits
+    return logits[torch.tensor(rows, device=logits.device)]
 
 
 def _top_p_filter(probs: torch.Tensor, top_p: float) -> torch.Tensor:

@@ -48,6 +48,31 @@ SDPA_OPS = ("aten::_scaled_dot_product_flash_attention",
             "aten::_scaled_dot_product_attention_math")
 
 
+class LegacySampler:
+    """The sampler before Part B (commit 6b126f9), kept here only for in-session A/B timing:
+    one argmax copy, then one log_softmax and one .item() per forced request."""
+
+    def __init__(self, current) -> None:
+        self._current = current  # sampled rows and release() go to the real sampler
+
+    def sample(self, logits, requests):
+        results = {}
+        greedy_ids = logits.argmax(dim=-1).tolist()
+        for i, req in enumerate(requests):
+            if req.forced_output_ids is not None:
+                token = req.forced_output_ids[len(req.output_ids)]
+                results[req.request_id] = (
+                    token, torch.log_softmax(logits[i].float(), dim=-1)[token].item())
+            elif req.sampling.greedy:
+                results[req.request_id] = (greedy_ids[i], None)
+            else:
+                results[req.request_id] = (self._current._sample_one(logits[i], req), None)
+        return results
+
+    def release(self, request_id: str) -> None:
+        self._current.release(request_id)
+
+
 PHASES = {"schedule": ("scheduler", "schedule"), "model": ("runner", "execute"),
           "sample": ("sampler", "sample"), "update": ("scheduler", "update")}
 
@@ -200,6 +225,8 @@ def main(argv: list[str] | None = None) -> Path:
     parser.add_argument("--steps", type=int, default=20)
     parser.add_argument("--warmup", type=int, default=5)
     parser.add_argument("--prompt-len", type=int, default=128)
+    parser.add_argument("--samplers", default="current",
+                        help="comma-separated: current, legacy (the pre-Part-B sampler)")
     parser.add_argument("--repeats", type=int, default=1,
                         help="interleaved repeats; backend order alternates every repeat")
     parser.add_argument("--results-root", default="results")
@@ -209,7 +236,8 @@ def main(argv: list[str] | None = None) -> Path:
         raise SystemExit("error: CUDA is not available; this profile is for the GPU only")
     backends = args.backends.split(",")
     sizes = [int(b) for b in args.batch_sizes.split(",")]
-    config = {"backends": backends, "batch_sizes": sizes, "steps": args.steps,
+    config = {"backends": backends, "samplers": args.samplers.split(","),
+              "repeats": args.repeats, "batch_sizes": sizes, "steps": args.steps,
               "warmup": args.warmup, "prompt_len": args.prompt_len,
               "engine": asdict(engine_config("reference", "cuda")),
               "inputs": "synthetic token ids (torch.randint, seed 0), forced outputs"}
@@ -219,22 +247,27 @@ def main(argv: list[str] | None = None) -> Path:
     out = run.path / "measurements.jsonl"
     done = completed_keys(out, "key") if out.exists() else set()
     plan = []  # interleaved: every repeat visits each size, backends in alternating order
+    samplers = args.samplers.split(",")
+    variants = [(bk, sm) for bk in backends for sm in samplers]
     for rep in range(args.repeats):
         for b in sizes:
-            for backend in (backends if rep % 2 == 0 else backends[::-1]):
-                plan.append((rep, b, backend))
-    for rep, b, backend in plan:
-        key = f"{backend}:b{b}:r{rep}"
+            for backend, sampler in (variants if rep % 2 == 0 else variants[::-1]):
+                plan.append((rep, b, backend, sampler))
+    for rep, b, backend, sampler in plan:
+        key = f"{backend}:{sampler}:b{b}:r{rep}"
         if key in done:
             continue
         engine = LLMEngine.from_config(engine_config(backend, "cuda"))  # fresh: same state
+        if sampler == "legacy":
+            engine.sampler = LegacySampler(engine.sampler)
         before = gpu_state()
         row, table = profile_one(engine, batch=b, steps=args.steps, warmup=args.warmup,
                                  prompt_len=args.prompt_len)
-        row.update(repeat=rep, gpu_before=before, gpu_after=gpu_state())
+        row.update(repeat=rep, sampler=sampler, gpu_before=before, gpu_after=gpu_state())
         if row["backend_executed"] != {"reference": "paged_reference"}.get(backend, backend):
             raise RuntimeError(f"requested {backend!r}, engine ran {row['backend_executed']!r}")
-        (run.path / f"profile_{backend}_b{b}_r{rep}.txt").write_text(table, encoding="utf-8")
+        (run.path / f"profile_{backend}_{sampler}_b{b}_r{rep}.txt").write_text(
+            table, encoding="utf-8")
         with JsonlWriter(out) as w:
             w.write({"key": key, **row})
         logger.info("%s: median step %.2f ms, sdpa %s, gpu %s", key, row["step_ms_median"],
