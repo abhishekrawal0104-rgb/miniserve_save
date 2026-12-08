@@ -1,0 +1,1941 @@
+{
+  "gpu": "Tesla T4",
+  "torch": "2.11.0+cu130",
+  "sdpa_kernels": [
+    {
+      "case": "decode_b64_gqa_boolmask",
+      "backend": "FLASH_ATTENTION",
+      "ok": false,
+      "error": "No available kernel. Aborting execution.",
+      "warnings": [
+        "Memory efficient kernel not used because: (Triggered internally at /pytorch/aten/src/ATen/native/transformers/cuda/sdp_utils.cpp:986.)",
+        "Memory Efficient attention has been runtime disabled. (Triggered internally at /pytorch/aten/src/ATen/native/transformers/sdp_utils_cpp.h:552.)",
+        "Flash attention kernel not used because: (Triggered internally at /pytorch/aten/src/ATen/native/transformers/cuda/sdp_utils.cpp:988.)",
+        "Flash Attention does not support non-null attn_mask. (Triggered internally at /pytorch/aten/src/ATen/native/transformers/sdp_utils_cpp.h:262.)"
+      ]
+    },
+    {
+      "case": "decode_b64_gqa_boolmask",
+      "backend": "EFFICIENT_ATTENTION",
+      "ok": false,
+      "error": "No available kernel. Aborting execution.",
+      "warnings": [
+        "Memory efficient kernel not used because: (Triggered internally at /pytorch/aten/src/ATen/native/transformers/cuda/sdp_utils.cpp:986.)",
+        "For dense input, both fused kernels require query, key and value to have the same num_heads. Query.sizes(): [64, 14, 1, 64], Key sizes(): [64, 2, 150, 64], Value sizes(): [64, 2, 150, 64] instead. To ",
+        "Flash attention kernel not used because: (Triggered internally at /pytorch/aten/src/ATen/native/transformers/cuda/sdp_utils.cpp:988.)",
+        "Flash attention has been runtime disabled. (Triggered internally at /pytorch/aten/src/ATen/native/transformers/sdp_utils_cpp.h:540.)"
+      ]
+    },
+    {
+      "case": "decode_b64_gqa_boolmask",
+      "backend": "CUDNN_ATTENTION",
+      "ok": false,
+      "error": "No available kernel. Aborting execution.",
+      "warnings": [
+        "Memory efficient kernel not used because: (Triggered internally at /pytorch/aten/src/ATen/native/transformers/cuda/sdp_utils.cpp:986.)",
+        "Memory Efficient attention has been runtime disabled. (Triggered internally at /pytorch/aten/src/ATen/native/transformers/sdp_utils_cpp.h:552.)",
+        "Flash attention kernel not used because: (Triggered internally at /pytorch/aten/src/ATen/native/transformers/cuda/sdp_utils.cpp:988.)",
+        "Flash attention has been runtime disabled. (Triggered internally at /pytorch/aten/src/ATen/native/transformers/sdp_utils_cpp.h:540.)"
+      ]
+    },
+    {
+      "case": "decode_b64_gqa_boolmask",
+      "backend": "MATH",
+      "ok": true,
+      "max_abs_err_vs_fp32": 0.0002434849739074707,
+      "warnings": []
+    },
+    {
+      "case": "decode_b64_expanded_boolmask",
+      "backend": "FLASH_ATTENTION",
+      "ok": false,
+      "error": "No available kernel. Aborting execution.",
+      "warnings": [
+        "Memory efficient kernel not used because: (Triggered internally at /pytorch/aten/src/ATen/native/transformers/cuda/sdp_utils.cpp:986.)",
+        "Memory Efficient attention has been runtime disabled. (Triggered internally at /pytorch/aten/src/ATen/native/transformers/sdp_utils_cpp.h:552.)",
+        "Flash attention kernel not used because: (Triggered internally at /pytorch/aten/src/ATen/native/transformers/cuda/sdp_utils.cpp:988.)",
+        "Flash Attention does not support non-null attn_mask. (Triggered internally at /pytorch/aten/src/ATen/native/transformers/sdp_utils_cpp.h:262.)"
+      ]
+    },
+    {
+      "case": "decode_b64_expanded_boolmask",
+      "backend": "EFFICIENT_ATTENTION",
+      "ok": true,
+      "max_abs_err_vs_fp32": 0.0002924203872680664,
+      "warnings": []
+    },
+    {
+      "case": "decode_b64_expanded_boolmask",
+      "backend": "CUDNN_ATTENTION",
+      "ok": false,
+      "error": "No available kernel. Aborting execution.",
+      "warnings": [
+        "Memory efficient kernel not used because: (Triggered internally at /pytorch/aten/src/ATen/native/transformers/cuda/sdp_utils.cpp:986.)",
+        "Memory Efficient attention has been runtime disabled. (Triggered internally at /pytorch/aten/src/ATen/native/transformers/sdp_utils_cpp.h:552.)",
+        "Flash attention kernel not used because: (Triggered internally at /pytorch/aten/src/ATen/native/transformers/cuda/sdp_utils.cpp:988.)",
+        "Flash attention has been runtime disabled. (Triggered internally at /pytorch/aten/src/ATen/native/transformers/sdp_utils_cpp.h:540.)"
+      ]
+    },
+    {
+      "case": "decode_b64_expanded_boolmask",
+      "backend": "MATH",
+      "ok": true,
+      "max_abs_err_vs_fp32": 0.00024384260177612305,
+      "warnings": []
+    },
+    {
+      "case": "chunk_b4_expanded_boolmask",
+      "backend": "FLASH_ATTENTION",
+      "ok": false,
+      "error": "No available kernel. Aborting execution.",
+      "warnings": [
+        "Memory efficient kernel not used because: (Triggered internally at /pytorch/aten/src/ATen/native/transformers/cuda/sdp_utils.cpp:986.)",
+        "Memory Efficient attention has been runtime disabled. (Triggered internally at /pytorch/aten/src/ATen/native/transformers/sdp_utils_cpp.h:552.)",
+        "Flash attention kernel not used because: (Triggered internally at /pytorch/aten/src/ATen/native/transformers/cuda/sdp_utils.cpp:988.)",
+        "Flash Attention does not support non-null attn_mask. (Triggered internally at /pytorch/aten/src/ATen/native/transformers/sdp_utils_cpp.h:262.)"
+      ]
+    },
+    {
+      "case": "chunk_b4_expanded_boolmask",
+      "backend": "EFFICIENT_ATTENTION",
+      "ok": true,
+      "max_abs_err_vs_fp32": 0.0008258819580078125,
+      "warnings": []
+    },
+    {
+      "case": "chunk_b4_expanded_boolmask",
+      "backend": "CUDNN_ATTENTION",
+      "ok": false,
+      "error": "No available kernel. Aborting execution.",
+      "warnings": [
+        "Memory efficient kernel not used because: (Triggered internally at /pytorch/aten/src/ATen/native/transformers/cuda/sdp_utils.cpp:986.)",
+        "Memory Efficient attention has been runtime disabled. (Triggered internally at /pytorch/aten/src/ATen/native/transformers/sdp_utils_cpp.h:552.)",
+        "Flash attention kernel not used because: (Triggered internally at /pytorch/aten/src/ATen/native/transformers/cuda/sdp_utils.cpp:988.)",
+        "Flash attention has been runtime disabled. (Triggered internally at /pytorch/aten/src/ATen/native/transformers/sdp_utils_cpp.h:540.)"
+      ]
+    },
+    {
+      "case": "chunk_b4_expanded_boolmask",
+      "backend": "MATH",
+      "ok": true,
+      "max_abs_err_vs_fp32": 0.0008258819580078125,
+      "warnings": []
+    }
+  ],
+  "vs_hf_sdpa": {
+    "hf_eager": {
+      "identical": 29,
+      "divergences": [
+        {
+          "prompt": 3,
+          "diverged_at": 35,
+          "token": 71816,
+          "base_token": 69175,
+          "gap": 0.015625,
+          "base_gap": 0.0,
+          "fp32_gap_base_minus_this": -0.00432586669921875,
+          "top5_this": [
+            [
+              71816,
+              16.375
+            ],
+            [
+              69175,
+              16.359375
+            ],
+            [
+              279,
+              16.015625
+            ],
+            [
+              12299,
+              14.9453125
+            ],
+            [
+              41752,
+              14.4453125
+            ]
+          ],
+          "top5_base": [
+            [
+              69175,
+              16.359375
+            ],
+            [
+              71816,
+              16.359375
+            ],
+            [
+              279,
+              16.03125
+            ],
+            [
+              12299,
+              14.953125
+            ],
+            [
+              41752,
+              14.453125
+            ]
+          ],
+          "top5_fp32": [
+            [
+              71816,
+              16.37238121032715
+            ],
+            [
+              69175,
+              16.36805534362793
+            ],
+            [
+              279,
+              16.02933120727539
+            ],
+            [
+              12299,
+              14.954081535339355
+            ],
+            [
+              41752,
+              14.45481014251709
+            ]
+          ]
+        },
+        {
+          "prompt": 20,
+          "diverged_at": 3,
+          "token": 572,
+          "base_token": 11,
+          "gap": 0.015625,
+          "base_gap": 0.0,
+          "fp32_gap_base_minus_this": 0.003307342529296875,
+          "top5_this": [
+            [
+              572,
+              18.015625
+            ],
+            [
+              11,
+              18.0
+            ],
+            [
+              389,
+              17.6875
+            ],
+            [
+              12864,
+              16.171875
+            ],
+            [
+              315,
+              16.0
+            ]
+          ],
+          "top5_base": [
+            [
+              11,
+              18.0
+            ],
+            [
+              572,
+              18.0
+            ],
+            [
+              389,
+              17.671875
+            ],
+            [
+              12864,
+              16.171875
+            ],
+            [
+              315,
+              16.0
+            ]
+          ],
+          "top5_fp32": [
+            [
+              11,
+              18.008739471435547
+            ],
+            [
+              572,
+              18.00543212890625
+            ],
+            [
+              389,
+              17.677230834960938
+            ],
+            [
+              12864,
+              16.1783447265625
+            ],
+            [
+              315,
+              16.002574920654297
+            ]
+          ]
+        },
+        {
+          "prompt": 26,
+          "diverged_at": 40,
+          "token": 237,
+          "base_token": 101,
+          "gap": 0.046875,
+          "base_gap": 0.015625,
+          "fp32_gap_base_minus_this": 0.00383758544921875,
+          "top5_this": [
+            [
+              237,
+              23.09375
+            ],
+            [
+              101,
+              23.046875
+            ],
+            [
+              107,
+              22.203125
+            ],
+            [
+              228,
+              21.34375
+            ],
+            [
+              105,
+              21.203125
+            ]
+          ],
+          "top5_base": [
+            [
+              101,
+              23.109375
+            ],
+            [
+              237,
+              23.09375
+            ],
+            [
+              107,
+              22.203125
+            ],
+            [
+              228,
+              21.359375
+            ],
+            [
+              105,
+              21.234375
+            ]
+          ],
+          "top5_fp32": [
+            [
+              101,
+              23.093843460083008
+            ],
+            [
+              237,
+              23.09000587463379
+            ],
+            [
+              107,
+              22.200899124145508
+            ],
+            [
+              228,
+              21.349205017089844
+            ],
+            [
+              105,
+              21.218791961669922
+            ]
+          ]
+        }
+      ]
+    },
+    "hf_sdpa_batched_padded": {
+      "identical": 28,
+      "divergences": [
+        {
+          "prompt": 3,
+          "diverged_at": 35,
+          "token": 71816,
+          "base_token": 69175,
+          "gap": 0.015625,
+          "base_gap": 0.0,
+          "fp32_gap_base_minus_this": -0.00432586669921875,
+          "top5_this": [
+            [
+              71816,
+              16.375
+            ],
+            [
+              69175,
+              16.359375
+            ],
+            [
+              279,
+              16.03125
+            ],
+            [
+              12299,
+              14.953125
+            ],
+            [
+              41752,
+              14.4453125
+            ]
+          ],
+          "top5_base": [
+            [
+              69175,
+              16.359375
+            ],
+            [
+              71816,
+              16.359375
+            ],
+            [
+              279,
+              16.03125
+            ],
+            [
+              12299,
+              14.953125
+            ],
+            [
+              41752,
+              14.453125
+            ]
+          ],
+          "top5_fp32": [
+            [
+              71816,
+              16.37238121032715
+            ],
+            [
+              69175,
+              16.36805534362793
+            ],
+            [
+              279,
+              16.02933120727539
+            ],
+            [
+              12299,
+              14.954081535339355
+            ],
+            [
+              41752,
+              14.45481014251709
+            ]
+          ]
+        },
+        {
+          "prompt": 6,
+          "diverged_at": 23,
+          "token": 220,
+          "base_token": 1042,
+          "gap": 0.0,
+          "base_gap": 0.015625,
+          "fp32_gap_base_minus_this": 0.00560760498046875,
+          "top5_this": [
+            [
+              220,
+              19.90625
+            ],
+            [
+              1042,
+              19.90625
+            ],
+            [
+              1378,
+              18.640625
+            ],
+            [
+              4743,
+              17.4375
+            ],
+            [
+              2326,
+              17.328125
+            ]
+          ],
+          "top5_base": [
+            [
+              1042,
+              19.921875
+            ],
+            [
+              220,
+              19.90625
+            ],
+            [
+              1378,
+              18.65625
+            ],
+            [
+              4743,
+              17.453125
+            ],
+            [
+              2326,
+              17.328125
+            ]
+          ],
+          "top5_fp32": [
+            [
+              1042,
+              19.91573715209961
+            ],
+            [
+              220,
+              19.91012954711914
+            ],
+            [
+              1378,
+              18.646320343017578
+            ],
+            [
+              4743,
+              17.44354820251465
+            ],
+            [
+              2326,
+              17.32394790649414
+            ]
+          ]
+        },
+        {
+          "prompt": 26,
+          "diverged_at": 44,
+          "token": 228,
+          "base_token": 237,
+          "gap": 0.0,
+          "base_gap": 0.015625,
+          "fp32_gap_base_minus_this": 0.009447097778320312,
+          "top5_this": [
+            [
+              237,
+              23.6875
+            ],
+            [
+              228,
+              23.6875
+            ],
+            [
+              105,
+              22.875
+            ],
+            [
+              243,
+              22.765625
+            ],
+            [
+              97,
+              22.46875
+            ]
+          ],
+          "top5_base": [
+            [
+              237,
+              23.6875
+            ],
+            [
+              228,
+              23.671875
+            ],
+            [
+              105,
+              22.859375
+            ],
+            [
+              243,
+              22.75
+            ],
+            [
+              97,
+              22.46875
+            ]
+          ],
+          "top5_fp32": [
+            [
+              237,
+              23.68317985534668
+            ],
+            [
+              228,
+              23.67373275756836
+            ],
+            [
+              105,
+              22.86766815185547
+            ],
+            [
+              243,
+              22.758609771728516
+            ],
+            [
+              97,
+              22.459810256958008
+            ]
+          ]
+        },
+        {
+          "prompt": 27,
+          "diverged_at": 27,
+          "token": 233,
+          "base_token": 228,
+          "gap": 0.03125,
+          "base_gap": 0.0,
+          "fp32_gap_base_minus_this": -0.006313323974609375,
+          "top5_this": [
+            [
+              233,
+              27.734375
+            ],
+            [
+              228,
+              27.703125
+            ],
+            [
+              232,
+              27.265625
+            ],
+            [
+              229,
+              25.984375
+            ],
+            [
+              224,
+              25.28125
+            ]
+          ],
+          "top5_base": [
+            [
+              233,
+              27.71875
+            ],
+            [
+              228,
+              27.71875
+            ],
+            [
+              232,
+              27.28125
+            ],
+            [
+              229,
+              25.984375
+            ],
+            [
+              224,
+              25.28125
+            ]
+          ],
+          "top5_fp32": [
+            [
+              233,
+              27.713151931762695
+            ],
+            [
+              228,
+              27.706838607788086
+            ],
+            [
+              232,
+              27.267284393310547
+            ],
+            [
+              229,
+              25.978668212890625
+            ],
+            [
+              224,
+              25.269290924072266
+            ]
+          ]
+        }
+      ]
+    },
+    "miniserve_reference": {
+      "executed_backend": "paged_reference",
+      "identical": 28,
+      "divergences": [
+        {
+          "prompt": 3,
+          "diverged_at": 35,
+          "token": 71816,
+          "base_token": 69175,
+          "gap": 0.015625,
+          "base_gap": 0.0,
+          "fp32_gap_base_minus_this": -0.00432586669921875,
+          "top5_this": [
+            [
+              71816,
+              16.375
+            ],
+            [
+              69175,
+              16.359375
+            ],
+            [
+              279,
+              16.015625
+            ],
+            [
+              12299,
+              14.9609375
+            ],
+            [
+              41752,
+              14.453125
+            ]
+          ],
+          "top5_base": [
+            [
+              69175,
+              16.359375
+            ],
+            [
+              71816,
+              16.359375
+            ],
+            [
+              279,
+              16.03125
+            ],
+            [
+              12299,
+              14.953125
+            ],
+            [
+              41752,
+              14.453125
+            ]
+          ],
+          "top5_fp32": [
+            [
+              71816,
+              16.37238121032715
+            ],
+            [
+              69175,
+              16.36805534362793
+            ],
+            [
+              279,
+              16.02933120727539
+            ],
+            [
+              12299,
+              14.954081535339355
+            ],
+            [
+              41752,
+              14.45481014251709
+            ]
+          ]
+        },
+        {
+          "prompt": 26,
+          "diverged_at": 44,
+          "token": 228,
+          "base_token": 237,
+          "gap": 0.0,
+          "base_gap": 0.015625,
+          "fp32_gap_base_minus_this": 0.009447097778320312,
+          "top5_this": [
+            [
+              237,
+              23.6875
+            ],
+            [
+              228,
+              23.6875
+            ],
+            [
+              105,
+              22.875
+            ],
+            [
+              243,
+              22.765625
+            ],
+            [
+              97,
+              22.46875
+            ]
+          ],
+          "top5_base": [
+            [
+              237,
+              23.6875
+            ],
+            [
+              228,
+              23.671875
+            ],
+            [
+              105,
+              22.859375
+            ],
+            [
+              243,
+              22.75
+            ],
+            [
+              97,
+              22.46875
+            ]
+          ],
+          "top5_fp32": [
+            [
+              237,
+              23.68317985534668
+            ],
+            [
+              228,
+              23.67373275756836
+            ],
+            [
+              105,
+              22.86766815185547
+            ],
+            [
+              243,
+              22.758609771728516
+            ],
+            [
+              97,
+              22.459810256958008
+            ]
+          ]
+        },
+        {
+          "prompt": 27,
+          "diverged_at": 27,
+          "token": 233,
+          "base_token": 228,
+          "gap": 0.03125,
+          "base_gap": 0.0,
+          "fp32_gap_base_minus_this": -0.006313323974609375,
+          "top5_this": [
+            [
+              233,
+              27.71875
+            ],
+            [
+              228,
+              27.6875
+            ],
+            [
+              232,
+              27.265625
+            ],
+            [
+              229,
+              25.96875
+            ],
+            [
+              224,
+              25.265625
+            ]
+          ],
+          "top5_base": [
+            [
+              233,
+              27.71875
+            ],
+            [
+              228,
+              27.71875
+            ],
+            [
+              232,
+              27.28125
+            ],
+            [
+              229,
+              25.984375
+            ],
+            [
+              224,
+              25.28125
+            ]
+          ],
+          "top5_fp32": [
+            [
+              233,
+              27.713151931762695
+            ],
+            [
+              228,
+              27.706838607788086
+            ],
+            [
+              232,
+              27.267284393310547
+            ],
+            [
+              229,
+              25.978668212890625
+            ],
+            [
+              224,
+              25.269290924072266
+            ]
+          ]
+        },
+        {
+          "prompt": 31,
+          "diverged_at": 36,
+          "token": 22,
+          "base_token": 13,
+          "gap": 0.015625,
+          "base_gap": 0.0,
+          "fp32_gap_base_minus_this": 0.014455795288085938,
+          "top5_this": [
+            [
+              22,
+              20.140625
+            ],
+            [
+              13,
+              20.125
+            ],
+            [
+              8,
+              16.671875
+            ],
+            [
+              198,
+              16.171875
+            ],
+            [
+              624,
+              15.625
+            ]
+          ],
+          "top5_base": [
+            [
+              22,
+              20.140625
+            ],
+            [
+              13,
+              20.140625
+            ],
+            [
+              8,
+              16.6875
+            ],
+            [
+              198,
+              16.1875
+            ],
+            [
+              624,
+              15.640625
+            ]
+          ],
+          "top5_fp32": [
+            [
+              13,
+              20.155550003051758
+            ],
+            [
+              22,
+              20.141094207763672
+            ],
+            [
+              8,
+              16.691242218017578
+            ],
+            [
+              198,
+              16.16728973388672
+            ],
+            [
+              624,
+              15.651143074035645
+            ]
+          ]
+        }
+      ]
+    },
+    "miniserve_paged_batched": {
+      "executed_backend": "paged_batched",
+      "identical": 28,
+      "divergences": [
+        {
+          "prompt": 13,
+          "diverged_at": 4,
+          "token": 1809,
+          "base_token": 4479,
+          "gap": 0.0,
+          "base_gap": 0.015625,
+          "fp32_gap_base_minus_this": 0.008603096008300781,
+          "top5_this": [
+            [
+              1809,
+              15.859375
+            ],
+            [
+              4479,
+              15.859375
+            ],
+            [
+              1378,
+              14.3671875
+            ],
+            [
+              323,
+              14.03125
+            ],
+            [
+              8282,
+              13.9453125
+            ]
+          ],
+          "top5_base": [
+            [
+              4479,
+              15.875
+            ],
+            [
+              1809,
+              15.859375
+            ],
+            [
+              1378,
+              14.375
+            ],
+            [
+              323,
+              14.0390625
+            ],
+            [
+              8282,
+              13.9609375
+            ]
+          ],
+          "top5_fp32": [
+            [
+              4479,
+              15.868104934692383
+            ],
+            [
+              1809,
+              15.859501838684082
+            ],
+            [
+              1378,
+              14.374086380004883
+            ],
+            [
+              323,
+              14.048372268676758
+            ],
+            [
+              8282,
+              13.951129913330078
+            ]
+          ]
+        },
+        {
+          "prompt": 20,
+          "diverged_at": 3,
+          "token": 572,
+          "base_token": 11,
+          "gap": 0.015625,
+          "base_gap": 0.0,
+          "fp32_gap_base_minus_this": 0.003307342529296875,
+          "top5_this": [
+            [
+              572,
+              18.015625
+            ],
+            [
+              11,
+              18.0
+            ],
+            [
+              389,
+              17.6875
+            ],
+            [
+              12864,
+              16.171875
+            ],
+            [
+              315,
+              16.0
+            ]
+          ],
+          "top5_base": [
+            [
+              11,
+              18.0
+            ],
+            [
+              572,
+              18.0
+            ],
+            [
+              389,
+              17.671875
+            ],
+            [
+              12864,
+              16.171875
+            ],
+            [
+              315,
+              16.0
+            ]
+          ],
+          "top5_fp32": [
+            [
+              11,
+              18.008739471435547
+            ],
+            [
+              572,
+              18.00543212890625
+            ],
+            [
+              389,
+              17.677230834960938
+            ],
+            [
+              12864,
+              16.1783447265625
+            ],
+            [
+              315,
+              16.002574920654297
+            ]
+          ]
+        },
+        {
+          "prompt": 26,
+          "diverged_at": 44,
+          "token": 228,
+          "base_token": 237,
+          "gap": 0.0,
+          "base_gap": 0.015625,
+          "fp32_gap_base_minus_this": 0.009447097778320312,
+          "top5_this": [
+            [
+              237,
+              23.6875
+            ],
+            [
+              228,
+              23.6875
+            ],
+            [
+              105,
+              22.875
+            ],
+            [
+              243,
+              22.765625
+            ],
+            [
+              97,
+              22.46875
+            ]
+          ],
+          "top5_base": [
+            [
+              237,
+              23.6875
+            ],
+            [
+              228,
+              23.671875
+            ],
+            [
+              105,
+              22.859375
+            ],
+            [
+              243,
+              22.75
+            ],
+            [
+              97,
+              22.46875
+            ]
+          ],
+          "top5_fp32": [
+            [
+              237,
+              23.68317985534668
+            ],
+            [
+              228,
+              23.67373275756836
+            ],
+            [
+              105,
+              22.86766815185547
+            ],
+            [
+              243,
+              22.758609771728516
+            ],
+            [
+              97,
+              22.459810256958008
+            ]
+          ]
+        },
+        {
+          "prompt": 27,
+          "diverged_at": 27,
+          "token": 233,
+          "base_token": 228,
+          "gap": 0.015625,
+          "base_gap": 0.0,
+          "fp32_gap_base_minus_this": -0.006313323974609375,
+          "top5_this": [
+            [
+              233,
+              27.734375
+            ],
+            [
+              228,
+              27.71875
+            ],
+            [
+              232,
+              27.28125
+            ],
+            [
+              229,
+              25.984375
+            ],
+            [
+              224,
+              25.28125
+            ]
+          ],
+          "top5_base": [
+            [
+              233,
+              27.71875
+            ],
+            [
+              228,
+              27.71875
+            ],
+            [
+              232,
+              27.28125
+            ],
+            [
+              229,
+              25.984375
+            ],
+            [
+              224,
+              25.28125
+            ]
+          ],
+          "top5_fp32": [
+            [
+              233,
+              27.713151931762695
+            ],
+            [
+              228,
+              27.706838607788086
+            ],
+            [
+              232,
+              27.267284393310547
+            ],
+            [
+              229,
+              25.978668212890625
+            ],
+            [
+              224,
+              25.269290924072266
+            ]
+          ]
+        }
+      ]
+    },
+    "miniserve_paged_batched_one_at_a_time": {
+      "executed_backend": "paged_batched",
+      "identical": 32,
+      "divergences": []
+    },
+    "miniserve_paged_batched_attn_fp32": {
+      "executed_backend": "paged_batched",
+      "identical": 28,
+      "divergences": [
+        {
+          "prompt": 13,
+          "diverged_at": 4,
+          "token": 1809,
+          "base_token": 4479,
+          "gap": 0.0,
+          "base_gap": 0.015625,
+          "fp32_gap_base_minus_this": 0.008603096008300781,
+          "top5_this": [
+            [
+              1809,
+              15.859375
+            ],
+            [
+              4479,
+              15.859375
+            ],
+            [
+              1378,
+              14.3671875
+            ],
+            [
+              323,
+              14.03125
+            ],
+            [
+              8282,
+              13.9453125
+            ]
+          ],
+          "top5_base": [
+            [
+              4479,
+              15.875
+            ],
+            [
+              1809,
+              15.859375
+            ],
+            [
+              1378,
+              14.375
+            ],
+            [
+              323,
+              14.0390625
+            ],
+            [
+              8282,
+              13.9609375
+            ]
+          ],
+          "top5_fp32": [
+            [
+              4479,
+              15.868104934692383
+            ],
+            [
+              1809,
+              15.859501838684082
+            ],
+            [
+              1378,
+              14.374086380004883
+            ],
+            [
+              323,
+              14.048372268676758
+            ],
+            [
+              8282,
+              13.951129913330078
+            ]
+          ]
+        },
+        {
+          "prompt": 20,
+          "diverged_at": 3,
+          "token": 572,
+          "base_token": 11,
+          "gap": 0.015625,
+          "base_gap": 0.0,
+          "fp32_gap_base_minus_this": 0.003307342529296875,
+          "top5_this": [
+            [
+              572,
+              18.015625
+            ],
+            [
+              11,
+              18.0
+            ],
+            [
+              389,
+              17.6875
+            ],
+            [
+              12864,
+              16.171875
+            ],
+            [
+              315,
+              16.0
+            ]
+          ],
+          "top5_base": [
+            [
+              11,
+              18.0
+            ],
+            [
+              572,
+              18.0
+            ],
+            [
+              389,
+              17.671875
+            ],
+            [
+              12864,
+              16.171875
+            ],
+            [
+              315,
+              16.0
+            ]
+          ],
+          "top5_fp32": [
+            [
+              11,
+              18.008739471435547
+            ],
+            [
+              572,
+              18.00543212890625
+            ],
+            [
+              389,
+              17.677230834960938
+            ],
+            [
+              12864,
+              16.1783447265625
+            ],
+            [
+              315,
+              16.002574920654297
+            ]
+          ]
+        },
+        {
+          "prompt": 26,
+          "diverged_at": 44,
+          "token": 228,
+          "base_token": 237,
+          "gap": 0.0,
+          "base_gap": 0.015625,
+          "fp32_gap_base_minus_this": 0.009447097778320312,
+          "top5_this": [
+            [
+              237,
+              23.6875
+            ],
+            [
+              228,
+              23.6875
+            ],
+            [
+              105,
+              22.875
+            ],
+            [
+              243,
+              22.765625
+            ],
+            [
+              97,
+              22.46875
+            ]
+          ],
+          "top5_base": [
+            [
+              237,
+              23.6875
+            ],
+            [
+              228,
+              23.671875
+            ],
+            [
+              105,
+              22.859375
+            ],
+            [
+              243,
+              22.75
+            ],
+            [
+              97,
+              22.46875
+            ]
+          ],
+          "top5_fp32": [
+            [
+              237,
+              23.68317985534668
+            ],
+            [
+              228,
+              23.67373275756836
+            ],
+            [
+              105,
+              22.86766815185547
+            ],
+            [
+              243,
+              22.758609771728516
+            ],
+            [
+              97,
+              22.459810256958008
+            ]
+          ]
+        },
+        {
+          "prompt": 27,
+          "diverged_at": 27,
+          "token": 233,
+          "base_token": 228,
+          "gap": 0.015625,
+          "base_gap": 0.0,
+          "fp32_gap_base_minus_this": -0.006313323974609375,
+          "top5_this": [
+            [
+              233,
+              27.734375
+            ],
+            [
+              228,
+              27.71875
+            ],
+            [
+              232,
+              27.28125
+            ],
+            [
+              229,
+              25.984375
+            ],
+            [
+              224,
+              25.28125
+            ]
+          ],
+          "top5_base": [
+            [
+              233,
+              27.71875
+            ],
+            [
+              228,
+              27.71875
+            ],
+            [
+              232,
+              27.28125
+            ],
+            [
+              229,
+              25.984375
+            ],
+            [
+              224,
+              25.28125
+            ]
+          ],
+          "top5_fp32": [
+            [
+              233,
+              27.713151931762695
+            ],
+            [
+              228,
+              27.706838607788086
+            ],
+            [
+              232,
+              27.267284393310547
+            ],
+            [
+              229,
+              25.978668212890625
+            ],
+            [
+              224,
+              25.269290924072266
+            ]
+          ]
+        }
+      ]
+    },
+    "miniserve_paged_batched_attn_efficient": {
+      "executed_backend": "paged_batched",
+      "identical": 28,
+      "divergences": [
+        {
+          "prompt": 1,
+          "diverged_at": 57,
+          "token": 17125,
+          "base_token": 11428,
+          "gap": 0.015625,
+          "base_gap": 0.0,
+          "fp32_gap_base_minus_this": -0.0025501251220703125,
+          "top5_this": [
+            [
+              17125,
+              19.625
+            ],
+            [
+              11428,
+              19.609375
+            ],
+            [
+              8457,
+              18.90625
+            ],
+            [
+              13495,
+              18.609375
+            ],
+            [
+              18873,
+              18.328125
+            ]
+          ],
+          "top5_base": [
+            [
+              11428,
+              19.625
+            ],
+            [
+              17125,
+              19.625
+            ],
+            [
+              8457,
+              18.90625
+            ],
+            [
+              13495,
+              18.609375
+            ],
+            [
+              18873,
+              18.328125
+            ]
+          ],
+          "top5_fp32": [
+            [
+              17125,
+              19.630735397338867
+            ],
+            [
+              11428,
+              19.628185272216797
+            ],
+            [
+              8457,
+              18.91208839416504
+            ],
+            [
+              13495,
+              18.61215591430664
+            ],
+            [
+              18873,
+              18.331565856933594
+            ]
+          ]
+        },
+        {
+          "prompt": 3,
+          "diverged_at": 35,
+          "token": 71816,
+          "base_token": 69175,
+          "gap": 0.015625,
+          "base_gap": 0.0,
+          "fp32_gap_base_minus_this": -0.00432586669921875,
+          "top5_this": [
+            [
+              71816,
+              16.375
+            ],
+            [
+              69175,
+              16.359375
+            ],
+            [
+              279,
+              16.015625
+            ],
+            [
+              12299,
+              14.9375
+            ],
+            [
+              41752,
+              14.453125
+            ]
+          ],
+          "top5_base": [
+            [
+              69175,
+              16.359375
+            ],
+            [
+              71816,
+              16.359375
+            ],
+            [
+              279,
+              16.03125
+            ],
+            [
+              12299,
+              14.953125
+            ],
+            [
+              41752,
+              14.453125
+            ]
+          ],
+          "top5_fp32": [
+            [
+              71816,
+              16.37238121032715
+            ],
+            [
+              69175,
+              16.36805534362793
+            ],
+            [
+              279,
+              16.02933120727539
+            ],
+            [
+              12299,
+              14.954081535339355
+            ],
+            [
+              41752,
+              14.45481014251709
+            ]
+          ]
+        },
+        {
+          "prompt": 26,
+          "diverged_at": 44,
+          "token": 228,
+          "base_token": 237,
+          "gap": 0.0,
+          "base_gap": 0.015625,
+          "fp32_gap_base_minus_this": 0.009447097778320312,
+          "top5_this": [
+            [
+              237,
+              23.6875
+            ],
+            [
+              228,
+              23.6875
+            ],
+            [
+              105,
+              22.875
+            ],
+            [
+              243,
+              22.765625
+            ],
+            [
+              97,
+              22.46875
+            ]
+          ],
+          "top5_base": [
+            [
+              237,
+              23.6875
+            ],
+            [
+              228,
+              23.671875
+            ],
+            [
+              105,
+              22.859375
+            ],
+            [
+              243,
+              22.75
+            ],
+            [
+              97,
+              22.46875
+            ]
+          ],
+          "top5_fp32": [
+            [
+              237,
+              23.68317985534668
+            ],
+            [
+              228,
+              23.67373275756836
+            ],
+            [
+              105,
+              22.86766815185547
+            ],
+            [
+              243,
+              22.758609771728516
+            ],
+            [
+              97,
+              22.459810256958008
+            ]
+          ]
+        },
+        {
+          "prompt": 27,
+          "diverged_at": 27,
+          "token": 233,
+          "base_token": 228,
+          "gap": 0.015625,
+          "base_gap": 0.0,
+          "fp32_gap_base_minus_this": -0.006313323974609375,
+          "top5_this": [
+            [
+              233,
+              27.71875
+            ],
+            [
+              228,
+              27.703125
+            ],
+            [
+              232,
+              27.265625
+            ],
+            [
+              229,
+              25.984375
+            ],
+            [
+              224,
+              25.28125
+            ]
+          ],
+          "top5_base": [
+            [
+              233,
+              27.71875
+            ],
+            [
+              228,
+              27.71875
+            ],
+            [
+              232,
+              27.28125
+            ],
+            [
+              229,
+              25.984375
+            ],
+            [
+              224,
+              25.28125
+            ]
+          ],
+          "top5_fp32": [
+            [
+              233,
+              27.713151931762695
+            ],
+            [
+              228,
+              27.706838607788086
+            ],
+            [
+              232,
+              27.267284393310547
+            ],
+            [
+              229,
+              25.978668212890625
+            ],
+            [
+              224,
+              25.269290924072266
+            ]
+          ]
+        }
+      ]
+    }
+  },
+  "error_vs_fp32_teacher_forced": {
+    "hf_sdpa": {
+      "max_abs": 0.22622346878051758,
+      "rms": 0.008572715215305058,
+      "p99_abs_sampled": 0.027670860290527344,
+      "argmax_agreement_with_fp32": 0.99755859375
+    },
+    "hf_eager": {
+      "max_abs": 0.4481440782546997,
+      "rms": 0.014319277455958212,
+      "p99_abs_sampled": 0.0541011130809784,
+      "argmax_agreement_with_fp32": 0.9970703125
+    },
+    "hf_sdpa_batched_padded": {
+      "max_abs": 0.2016620635986328,
+      "rms": 0.008605735836138861,
+      "p99_abs_sampled": 0.027682904005050663,
+      "argmax_agreement_with_fp32": 0.99755859375
+    },
+    "miniserve_reference": {
+      "max_abs": 0.2329120635986328,
+      "rms": 0.009029464221822927,
+      "p99_abs_sampled": 0.029204845428466797,
+      "argmax_agreement_with_fp32": 0.99755859375
+    },
+    "miniserve_paged_batched": {
+      "max_abs": 0.2299330234527588,
+      "rms": 0.009023916433552343,
+      "p99_abs_sampled": 0.029132845401763918,
+      "argmax_agreement_with_fp32": 0.99658203125
+    },
+    "miniserve_paged_batched_one_at_a_time": {
+      "max_abs": 0.22622346878051758,
+      "rms": 0.008572715215305058,
+      "p99_abs_sampled": 0.027670860290527344,
+      "argmax_agreement_with_fp32": 0.99755859375
+    },
+    "miniserve_paged_batched_attn_fp32": {
+      "max_abs": 0.2299330234527588,
+      "rms": 0.009023916433552343,
+      "p99_abs_sampled": 0.029132845401763918,
+      "argmax_agreement_with_fp32": 0.99658203125
+    },
+    "miniserve_paged_batched_attn_efficient": {
+      "max_abs": 0.2348651885986328,
+      "rms": 0.009041210357437797,
+      "p99_abs_sampled": 0.029545428752899172,
+      "argmax_agreement_with_fp32": 0.998046875
+    }
+  }
+}

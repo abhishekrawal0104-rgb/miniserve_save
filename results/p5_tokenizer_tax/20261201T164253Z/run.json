@@ -1,0 +1,70 @@
+{
+  "run_id": "20261201T164253Z",
+  "experiment": "p5_tokenizer_tax",
+  "status": "finished",
+  "seed": 0,
+  "dtype": "n/a",
+  "attention_backend": "n/a",
+  "start_time": "2026-12-01T16:42:53.324231+00:00",
+  "end_time": "2026-12-01T16:49:38.537855+00:00",
+  "resumes": [],
+  "git_commit": "74befc278ac11c226aea917de6c5f66dd7663e3b",
+  "git_dirty": false,
+  "git_error": null,
+  "python_version": "3.12.3",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "torch_version": "2.15.0+cpu",
+  "cuda_version": null,
+  "gpu_name": "cpu",
+  "gpu_driver": null,
+  "miniserve_version": "0.0.1",
+  "study": "tokenizer_tax",
+  "data_source": "indicgenbench_flores_in",
+  "data_repo": "google/IndicGenBench_flores_in",
+  "data_revision": "f8650438298df086750ff4973661bb58a201a5ee",
+  "data_split": "test",
+  "data_requested": "flores_plus/devtest",
+  "data_fallback_reason": "openlanguagedata/flores_plus is gated: accept its terms on Hugging Face and set HF_TOKEN",
+  "n_items": 1012,
+  "langs": [
+    "eng_Latn",
+    "hin_Deva",
+    "ben_Beng",
+    "tam_Taml",
+    "tel_Telu",
+    "mar_Deva",
+    "guj_Gujr",
+    "kan_Knda",
+    "mal_Mlym",
+    "ory_Orya",
+    "pan_Guru",
+    "urd_Arab",
+    "asm_Beng"
+  ],
+  "tokenizers": {
+    "qwen2.5": {
+      "kind": "hf",
+      "id": "Qwen/Qwen2.5-1.5B-Instruct",
+      "revision": "989aa7980e4cf806f80c7fef2b1adb7bc71aa306",
+      "class": "Qwen2Tokenizer",
+      "vocab_size": 151665
+    },
+    "sarvam1": {
+      "kind": "hf",
+      "id": "sarvamai/sarvam-1",
+      "revision": "e9607337286ddf496d4a2562b194e489dcf3feea",
+      "class": "LlamaTokenizer",
+      "vocab_size": 68096
+    },
+    "o200k_base": {
+      "kind": "tiktoken",
+      "id": "o200k_base",
+      "vocab_size": 200019,
+      "tiktoken_version": "0.14.0"
+    }
+  },
+  "tokenizers_pending": [
+    "llama3.2",
+    "gemma3"
+  ]
+}

@@ -1,0 +1,170 @@
+{
+  "dtype": "float16",
+  "reference_run": "20261204T035759Z",
+  "paged_batched_run": "20261204T035805Z",
+  "identical_sequences": 28,
+  "max_abs_logit_diff": 0.10546875,
+  "rms_logit_diff": 0.007218608031206121,
+  "prompts": [
+    {
+      "prompt": 0,
+      "outputs_diverge_at": null,
+      "max_abs_logit_diff": 0.0712890625
+    },
+    {
+      "prompt": 1,
+      "outputs_diverge_at": null,
+      "max_abs_logit_diff": 0.046875
+    },
+    {
+      "prompt": 2,
+      "outputs_diverge_at": null,
+      "max_abs_logit_diff": 0.0390625
+    },
+    {
+      "prompt": 3,
+      "outputs_diverge_at": 35,
+      "max_abs_logit_diff": 0.046875
+    },
+    {
+      "prompt": 4,
+      "outputs_diverge_at": null,
+      "max_abs_logit_diff": 0.0859375
+    },
+    {
+      "prompt": 5,
+      "outputs_diverge_at": null,
+      "max_abs_logit_diff": 0.046875
+    },
+    {
+      "prompt": 6,
+      "outputs_diverge_at": null,
+      "max_abs_logit_diff": 0.04296875
+    },
+    {
+      "prompt": 7,
+      "outputs_diverge_at": null,
+      "max_abs_logit_diff": 0.046875
+    },
+    {
+      "prompt": 8,
+      "outputs_diverge_at": null,
+      "max_abs_logit_diff": 0.046875
+    },
+    {
+      "prompt": 9,
+      "outputs_diverge_at": null,
+      "max_abs_logit_diff": 0.0625
+    },
+    {
+      "prompt": 10,
+      "outputs_diverge_at": null,
+      "max_abs_logit_diff": 0.0546875
+    },
+    {
+      "prompt": 11,
+      "outputs_diverge_at": null,
+      "max_abs_logit_diff": 0.0546875
+    },
+    {
+      "prompt": 12,
+      "outputs_diverge_at": null,
+      "max_abs_logit_diff": 0.046875
+    },
+    {
+      "prompt": 13,
+      "outputs_diverge_at": 4,
+      "max_abs_logit_diff": 0.0390625
+    },
+    {
+      "prompt": 14,
+      "outputs_diverge_at": null,
+      "max_abs_logit_diff": 0.05859375
+    },
+    {
+      "prompt": 15,
+      "outputs_diverge_at": null,
+      "max_abs_logit_diff": 0.04296875
+    },
+    {
+      "prompt": 16,
+      "outputs_diverge_at": null,
+      "max_abs_logit_diff": 0.041015625
+    },
+    {
+      "prompt": 17,
+      "outputs_diverge_at": null,
+      "max_abs_logit_diff": 0.052734375
+    },
+    {
+      "prompt": 18,
+      "outputs_diverge_at": null,
+      "max_abs_logit_diff": 0.046875
+    },
+    {
+      "prompt": 19,
+      "outputs_diverge_at": null,
+      "max_abs_logit_diff": 0.0390625
+    },
+    {
+      "prompt": 20,
+      "outputs_diverge_at": 3,
+      "max_abs_logit_diff": 0.0390625
+    },
+    {
+      "prompt": 21,
+      "outputs_diverge_at": null,
+      "max_abs_logit_diff": 0.05078125
+    },
+    {
+      "prompt": 22,
+      "outputs_diverge_at": null,
+      "max_abs_logit_diff": 0.0517578125
+    },
+    {
+      "prompt": 23,
+      "outputs_diverge_at": null,
+      "max_abs_logit_diff": 0.046875
+    },
+    {
+      "prompt": 24,
+      "outputs_diverge_at": null,
+      "max_abs_logit_diff": 0.068359375
+    },
+    {
+      "prompt": 25,
+      "outputs_diverge_at": null,
+      "max_abs_logit_diff": 0.06640625
+    },
+    {
+      "prompt": 26,
+      "outputs_diverge_at": null,
+      "max_abs_logit_diff": 0.048828125
+    },
+    {
+      "prompt": 27,
+      "outputs_diverge_at": null,
+      "max_abs_logit_diff": 0.068359375
+    },
+    {
+      "prompt": 28,
+      "outputs_diverge_at": null,
+      "max_abs_logit_diff": 0.05859375
+    },
+    {
+      "prompt": 29,
+      "outputs_diverge_at": null,
+      "max_abs_logit_diff": 0.041015625
+    },
+    {
+      "prompt": 30,
+      "outputs_diverge_at": null,
+      "max_abs_logit_diff": 0.10546875
+    },
+    {
+      "prompt": 31,
+      "outputs_diverge_at": 36,
+      "max_abs_logit_diff": 0.1015625
+    }
+  ]
+}

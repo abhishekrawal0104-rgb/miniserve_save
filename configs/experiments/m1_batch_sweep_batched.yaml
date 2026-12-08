@@ -1,0 +1,33 @@
+# Phase 1E: the M1 batch-size sweep with the paged_batched attention backend. Identical to
+# m1_batch_sweep.yaml (baseline run 20261203T221920Z) except engine.attention_backend.
+# M1 batch-size sweep (approved 2026-12-03): MiniServe, Qwen2.5-0.5B-Instruct, float16, T4.
+# Engine, data and scheduler settings = m1_english_baseline.yaml. The 192 English documents
+# (3 prompt sentences, 2 forced output sentences) go in waves of B; 192 is divisible by every B.
+name: m1_batch_sweep
+engine:
+  model: Qwen/Qwen2.5-0.5B-Instruct
+  revision: 7ae557604adf67be50417f59c2c2f167def9a775  # = configs/models/qwen2.5-0.5b-instruct.yaml
+  dtype: float16
+  device: cuda
+  block_size: 16
+  kv_fraction: 0.9
+  attention_backend: paged_batched
+  seed: 0
+  scheduler:
+    max_num_seqs: 64
+    max_num_batched_tokens: 512
+    chunked_prefill: true
+    policy: fcfs
+data:
+  source: indicgenbench_flores_in
+  split: test
+  langs: [eng_Latn]
+  n_docs: 192
+  p: 3
+  q: 2
+workload:
+  modes: [batch]
+  batch_sizes: [1, 4, 16, 64]
+  repeats: 3
+  warmup: 5
+  seed: 0

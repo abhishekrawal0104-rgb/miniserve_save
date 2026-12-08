@@ -105,6 +105,20 @@ def test_outside_git_repo_records_error_not_silence(tmp_path: Path) -> None:
     assert meta["git_commit"] is None
     assert meta["git_dirty"] is None
     assert isinstance(meta["git_error"], str) and meta["git_error"]
+    assert meta["git_commit_source"] is None
+
+
+def test_kaggle_code_archive_records_commit_from_its_commit_file(tmp_path: Path) -> None:
+    """scripts/kaggle_job.py uploads `git archive HEAD` (no .git) plus MINISERVE_COMMIT and
+    refuses uncommitted changes, so that file is the commit the GPU run used."""
+    archive = tmp_path / "unpacked"
+    archive.mkdir()
+    (archive / "MINISERVE_COMMIT").write_text("9018d43abc\n", encoding="utf-8")
+    meta = _new_run(tmp_path, repo_dir=archive).read_meta()
+    assert meta["git_commit"] == "9018d43abc"
+    assert meta["git_dirty"] is False
+    assert meta["git_commit_source"] == "MINISERVE_COMMIT"
+    assert meta["git_error"]  # why git itself could not answer is still recorded
 
 
 def test_dirty_flag_tracks_modified_files_only(tmp_path: Path) -> None:

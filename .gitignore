@@ -30,3 +30,7 @@ Thumbs.db
 
 # Notebooks checkpoints
 .ipynb_checkpoints/
+
+# Kaggle job tool: staging folder and downloaded job outputs
+.kaggle_stage/
+kaggle_runs/

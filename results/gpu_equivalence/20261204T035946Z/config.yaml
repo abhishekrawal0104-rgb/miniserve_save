@@ -1,0 +1,9 @@
+model: Qwen/Qwen2.5-0.5B-Instruct
+revision: 7ae557604adf67be50417f59c2c2f167def9a775
+dtype: float32
+new_tokens: 64
+n_prompts: 32
+hf_attention: sdpa
+kv_budget_bytes: 536870912
+test: tests/test_gpu_engine.py
+attention_backend_requested: paged_batched

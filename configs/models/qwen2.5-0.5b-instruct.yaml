@@ -1,0 +1,6 @@
+# Qwen2.5-0.5B-Instruct (open, Apache-2.0). About 1 GB of safetensors (bfloat16 on the Hub).
+# Revision = the Hub commit hash, looked up on 2026-12-01 via
+# https://huggingface.co/api/models/Qwen/Qwen2.5-0.5B-Instruct (lastModified 2024-09-25).
+hf_id: Qwen/Qwen2.5-0.5B-Instruct
+revision: 7ae557604adf67be50417f59c2c2f167def9a775
+dtype: float16  # T4 has no bfloat16 (CLAUDE.md)
